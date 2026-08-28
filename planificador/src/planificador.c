@@ -1,0 +1,45 @@
+#include "planificador.h"
+
+int main(int argc, char* argv[]) {
+    // 1. Validar parámetros iniciales requeridos: [Archivo Config] [Path Job Inicial][cite: 1]
+    if (argc < 3) {
+        printf("Uso: ./bin/planificador [Archivo Config] [Path Job Inicial]\n");
+        return EXIT_FAILURE;
+    }
+
+    char* path_config = argv[1];
+    char* path_job_inicial = argv[2]; 
+
+    // 2. Inicializar Logger y Config
+    iniciar_logger_config(path_config);
+    log_info(logger, "Iniciando Planificador. Job Inicial: %s", path_job_inicial);
+
+    // 3. Conectar como Cliente a Placa y Storage[cite: 1]
+    socket_placa = conectar_con_placa();
+    socket_storage = conectar_con_storage();
+
+    if(socket_placa == -1 || socket_storage == -1) {
+        log_warning(logger, "Fallo alguna conexión inicial. Verificá que Placa y Storage estén corriendo.");
+    }
+
+    // 4. Levantar servidor multihilo para escuchar a los Cores[cite: 1]
+    char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+    int socket_servidor = iniciar_servidor(puerto_escucha);
+    log_info(logger, "Planificador escuchando conexiones de Cores en puerto %s", puerto_escucha);
+
+    while (1) {
+        int socket_core = esperar_cliente(socket_servidor);
+        if (socket_core != -1) {
+            pthread_t hilo_core;
+            int* fd_pasar = malloc(sizeof(int));
+            *fd_pasar = socket_core;
+            
+            // 5. Atender de forma concurrente las peticiones de los Cores[cite: 1]
+            pthread_create(&hilo_core, NULL, atender_core, fd_pasar);
+            pthread_detach(hilo_core);
+        }
+    }
+
+    finalizar_planificador();
+    return EXIT_SUCCESS;
+}
