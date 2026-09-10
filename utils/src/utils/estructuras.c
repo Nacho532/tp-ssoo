@@ -1,72 +1,43 @@
 #include "estructuras.h"
 
-uint32_t get_registro(t_registros* regs, char* nombre) {
-    if (strcmp(nombre, "PC")  == 0) return regs->PC;
-    if (strcmp(nombre, "AX")  == 0) return regs->AX;
-    if (strcmp(nombre, "BX")  == 0) return regs->BX;
-    if (strcmp(nombre, "CX")  == 0) return regs->CX;
-    if (strcmp(nombre, "DX")  == 0) return regs->DX;
-    if (strcmp(nombre, "EAX") == 0) return regs->EAX;
-    if (strcmp(nombre, "EBX") == 0) return regs->EBX;
-    if (strcmp(nombre, "ECX") == 0) return regs->ECX;
-    if (strcmp(nombre, "EDX") == 0) return regs->EDX;
-    if (strcmp(nombre, "SI")  == 0) return regs->SI;
-    if (strcmp(nombre, "DI")  == 0) return regs->DI;
-    return 0;
-}
-
-void set_registro(t_registros* regs, char* nombre, uint32_t valor) {
-    if (strcmp(nombre, "PC")  == 0) { regs->PC  = valor; return; }
-    if (strcmp(nombre, "AX")  == 0) { regs->AX  = (uint8_t)valor;  return; }
-    if (strcmp(nombre, "BX")  == 0) { regs->BX  = (uint8_t)valor;  return; }
-    if (strcmp(nombre, "CX")  == 0) { regs->CX  = (uint8_t)valor;  return; }
-    if (strcmp(nombre, "DX")  == 0) { regs->DX  = (uint8_t)valor;  return; }
-    if (strcmp(nombre, "EAX") == 0) { regs->EAX = valor; return; }
-    if (strcmp(nombre, "EBX") == 0) { regs->EBX = valor; return; }
-    if (strcmp(nombre, "ECX") == 0) { regs->ECX = valor; return; }
-    if (strcmp(nombre, "EDX") == 0) { regs->EDX = valor; return; }
-    if (strcmp(nombre, "SI")  == 0) { regs->SI  = valor; return; }
-    if (strcmp(nombre, "DI")  == 0) { regs->DI  = valor; return; }
-}
-
 
 t_buffer* empaquetar_registros(t_registros* regs) {
-    
-    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 7 + sizeof(uint8_t) * 4);
-    
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 14);
     buffer_add_int32(buffer, regs->PC);
-    buffer_add_uint8(buffer, regs->AX);
-    buffer_add_uint8(buffer, regs->BX);
-    buffer_add_uint8(buffer, regs->CX);
-    buffer_add_uint8(buffer, regs->DX);
-    buffer_add_int32(buffer, regs->EAX);
-    buffer_add_int32(buffer, regs->EBX);
-    buffer_add_int32(buffer, regs->ECX);
-    buffer_add_int32(buffer, regs->EDX);
-    buffer_add_int32(buffer, regs->SI);
-    buffer_add_int32(buffer, regs->DI);
-    
+    buffer_add_int32(buffer, regs->P0);
+    buffer_add_int32(buffer, regs->P1);
+    buffer_add_int32(buffer, regs->P2);
+    buffer_add_int32(buffer, regs->P3);
+    buffer_add_int32(buffer, regs->P4);
+    buffer_add_int32(buffer, regs->P5);
+    buffer_add_int32(buffer, regs->AX);
+    buffer_add_int32(buffer, regs->BX);
+    buffer_add_int32(buffer, regs->CX);
+    buffer_add_int32(buffer, regs->DX);
+    buffer_add_int32(buffer, regs->E1);
+    buffer_add_int32(buffer, regs->E2);
+    buffer_add_int32(buffer, regs->E3);
     return buffer;
 }
 
 t_registros* desempaquetar_registros(t_buffer* buffer) {
     t_registros* regs = malloc(sizeof(t_registros));
-    
     regs->PC = buffer_read_int32(buffer);
-    regs->AX = buffer_read_uint8(buffer);
-    regs->BX = buffer_read_uint8(buffer);
-    regs->CX = buffer_read_uint8(buffer);
-    regs->DX = buffer_read_uint8(buffer);
-    regs->EAX = buffer_read_int32(buffer);
-    regs->EBX = buffer_read_int32(buffer);
-    regs->ECX = buffer_read_int32(buffer);
-    regs->EDX = buffer_read_int32(buffer);
-    regs->SI = buffer_read_int32(buffer);
-    regs->DI = buffer_read_int32(buffer);
-    
+    regs->P0 = buffer_read_int32(buffer);
+    regs->P1 = buffer_read_int32(buffer);
+    regs->P2 = buffer_read_int32(buffer);
+    regs->P3 = buffer_read_int32(buffer);
+    regs->P4 = buffer_read_int32(buffer);
+    regs->P5 = buffer_read_int32(buffer);
+    regs->AX = buffer_read_int32(buffer);
+    regs->BX = buffer_read_int32(buffer);
+    regs->CX = buffer_read_int32(buffer);
+    regs->DX = buffer_read_int32(buffer);
+    regs->E1 = buffer_read_int32(buffer);
+    regs->E2 = buffer_read_int32(buffer);
+    regs->E3 = buffer_read_int32(buffer);
     return regs;
 }
-
 // ─── Funciones de empaquetar/desempaquetar solicitudes IO ────────────────────
 
 t_buffer* empaquetar_io_stdin_request(io_stdin_request* req) {

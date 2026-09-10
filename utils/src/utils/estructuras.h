@@ -7,51 +7,28 @@
 #include <commons/string.h>
 #include "buffer.h"
 
+
 typedef struct {
     uint32_t PC;
-    uint8_t AX;
-    uint8_t BX;
-    uint8_t CX;
-    uint8_t DX;
-    uint32_t EAX;
-    uint32_t EBX;
-    uint32_t ECX;
-    uint32_t EDX;
-    uint32_t SI;
-    uint32_t DI;
+    uint32_t P0, P1, P2, P3, P4, P5;
+    uint32_t AX, BX, CX, DX;
+    uint32_t E1, E2, E3;
 } t_registros;
-
-typedef enum {
-    SYSCALL_MUTEX_CREATE,
-    SYSCALL_MUTEX_LOCK,
-    SYSCALL_MUTEX_UNLOCK,
-    SYSCALL_MEM_ALLOC,
-    SYSCALL_MEM_FREE,
-    SYSCALL_SLEEP,
-    SYSCALL_STDOUT,
-    SYSCALL_STDIN,
-    SYSCALL_INIT_PROC,
-} t_syscall_tipo;
-
-uint32_t get_registro(t_registros* regs, char* nombre);
 
 t_buffer* empaquetar_registros(t_registros* regs);
 
 t_registros* desempaquetar_registros(t_buffer* buffer);
 
-void set_registro(t_registros* regs, char* nombre, uint32_t valor);
 
-typedef enum{
-    MUTEX_CREATE,
-    MUTEX_LOCK,
-    MUTEX_UNLOCK,
-    MEM_ALLOC,
-    MEM_FREE,
-    SLEEP,
-    STDOUT,
-    STDIN,
-    INIT_PROC
-}t_motivo_syscalls;
+
+typedef enum {
+    SIN_MOTIVO,
+    PAGE_FAULT,
+    INTERRUPCION,
+    SYSCALL_BLOQUEANTE,
+    FIN_QUANTUM,
+    FIN_JOB
+} t_motivo_devolucion;
 
 // ─── Tipos de solicitud IO ───────────────────────────────────────────────────
 

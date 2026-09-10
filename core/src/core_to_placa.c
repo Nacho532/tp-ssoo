@@ -53,3 +53,12 @@ bool probar_comunicacion_placa(int socket_fd) {
     destruir_paquete(respuesta);
     return true;
 }
+
+char* fetch(int socket, int jid, uint32_t pc) {
+    log_info(logger, "## JID: %d - FETCH - Program Counter: %d", jid, pc); // Log mínimo y obligatorio[cite: 1]
+    
+    // armar un paquete pidiendo la instrucción a la placa enviando el PC.
+
+
+    return strdup("SET AX 1"); // esta mockeado para que compule, cuando se implemente la funcion hay que sacar el "SET AX 1" y que devuela la instruccion
+}
