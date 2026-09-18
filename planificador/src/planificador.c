@@ -39,7 +39,8 @@ int main(int argc, char* argv[]) {
             pthread_detach(hilo_core);
         }
     }
-
+    //inicializacion de listas 
+    colaNew = list_create();
 
     //Crear primer Job y encolarlo
     t_job* primerJob= malloc(sizeof(t_job));
@@ -51,6 +52,8 @@ int main(int argc, char* argv[]) {
     contadorJID++;
 
     primerJob->estado = NEW;
+
+    list_add(colaNew,primerJob);
     
     finalizar_planificador();
     return EXIT_SUCCESS;

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <commons/string.h>
 #include "buffer.h"
+#include <semaphore.h>
 
 //ESTRUCTURAS PLANIFICADOR
 
@@ -58,5 +59,7 @@ typedef struct{
     STATE estado;
 }t_job;
 
+extern t_list * colaNew;
+extern sem_t semaforo_elementos_new;
 
 #endif
