@@ -1,4 +1,4 @@
-#include "estructuras.h"
+/* #include "estructuras.h"
 
 uint32_t get_registro(t_registros* regs, char* nombre) {
     if (strcmp(nombre, "PC")  == 0) return regs->PC;
@@ -141,3 +141,4 @@ io_ack desempaquetar_io_ack(t_buffer* buffer) {
     return ack;
 }
 
+ */

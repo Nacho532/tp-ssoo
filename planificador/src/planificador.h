@@ -11,18 +11,6 @@
 #include <stdlib.h>
 
 
-typedef enum{
-    NEW,
-    READY,
-    EXEC,
-    BLOCKED,
-    EXIT
-}STATE;
 
-typedef struct{
-    int JID;
-    char* path;
-    STATE estado;
-}t_job;
 
 #endif /* PLANIFICADOR_H_ */

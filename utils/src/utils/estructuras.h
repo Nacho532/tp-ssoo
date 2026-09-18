@@ -7,100 +7,57 @@
 #include <commons/string.h>
 #include "buffer.h"
 
-typedef struct {
-    uint32_t PC;
-    uint8_t AX;
-    uint8_t BX;
-    uint8_t CX;
-    uint8_t DX;
-    uint32_t EAX;
-    uint32_t EBX;
-    uint32_t ECX;
-    uint32_t EDX;
-    uint32_t SI;
-    uint32_t DI;
-} t_registros;
+//ESTRUCTURAS PLANIFICADOR
 
-typedef enum {
-    SYSCALL_MUTEX_CREATE,
-    SYSCALL_MUTEX_LOCK,
-    SYSCALL_MUTEX_UNLOCK,
-    SYSCALL_MEM_ALLOC,
-    SYSCALL_MEM_FREE,
-    SYSCALL_SLEEP,
-    SYSCALL_STDOUT,
-    SYSCALL_STDIN,
-    SYSCALL_INIT_PROC,
-} t_syscall_tipo;
+typedef struct{
+    int JID;
+    char* path;
+    t_contexto contexto;
+    t_estadisticas estadisticas;
+    STATE estado;
+}t_job;
 
-uint32_t get_registro(t_registros* regs, char* nombre);
+typedef struct{
+    uint64_t tiempo_total;
+    uint64_t tiempo_en_ready;
+    uint64_t tiempo_en_new;
+    uint32_t memoria_dinamica_maxima;
+    uint32_t memoria_dinamica_actual;
+    uint32_t cantidad_syscalls;
+    uint32_t cantidad_page_faults;
+    uint32_t cantidad_transiciones;
 
-t_buffer* empaquetar_registros(t_registros* regs);
-
-t_registros* desempaquetar_registros(t_buffer* buffer);
-
-void set_registro(t_registros* regs, char* nombre, uint32_t valor);
+}t_estadisticas;
 
 typedef enum{
-    MUTEX_CREATE,
-    MUTEX_LOCK,
-    MUTEX_UNLOCK,
-    MEM_ALLOC,
-    MEM_FREE,
-    SLEEP,
-    STDOUT,
-    STDIN,
-    INIT_PROC
-}t_motivo_syscalls;
+    NEW,
+    READY,
+    EXEC,
+    BLOCKED,
+    EXIT
+}STATE;
 
-// ─── Tipos de solicitud IO ───────────────────────────────────────────────────
 
-typedef enum {
-    IO_STDIN,
-    IO_STDOUT,
-    IO_SLEEP
-} tipo_io;
 
-typedef struct {
-    uint32_t pid;
-    uint32_t cantidad_bytes;
-} io_stdin_request;
+typedef struct{
+    uint32_t pc;
 
-typedef struct {
-    uint32_t pid;
-    uint32_t longitud;
-    char*    contenido;
-} io_stdout_request;
+    uint32_t p0;
+    uint32_t p1;
+    uint32_t p2;
+    uint32_t p3;
+    uint32_t p4;
+    uint32_t p5;
 
-typedef struct {
-    uint32_t pid;
-    uint32_t tiempo_ms;
-} io_sleep_request;
+    uint32_t ax;
+    uint32_t bx;
+    uint32_t cx;
+    uint32_t dx;
 
-typedef struct {
-    uint32_t longitud;
-    char*    contenido;
-} io_stdin_response;
+    uint32_t e1;
+    uint32_t e2;
+    uint32_t e3;
+}t_contexto;
 
-typedef struct {
-    uint8_t ok;
-} io_ack;
-
-// ─── Funciones de empaquetar/desempaquetar solicitudes IO ────────────────────
-
-t_buffer* empaquetar_io_stdin_request(io_stdin_request* req);
-io_stdin_request desempaquetar_io_stdin_request(t_buffer* buffer);
-
-t_buffer* empaquetar_io_stdout_request(io_stdout_request* req);
-io_stdout_request desempaquetar_io_stdout_request(t_buffer* buffer);
-
-t_buffer* empaquetar_io_sleep_request(io_sleep_request* req);
-io_sleep_request desempaquetar_io_sleep_request(t_buffer* buffer);
-
-t_buffer* empaquetar_io_stdin_response(io_stdin_response* resp);
-io_stdin_response desempaquetar_io_stdin_response(t_buffer* buffer);
-
-t_buffer* empaquetar_io_ack(io_ack* ack);
-io_ack desempaquetar_io_ack(t_buffer* buffer);
 
 #endif
