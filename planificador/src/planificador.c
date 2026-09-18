@@ -40,6 +40,18 @@ int main(int argc, char* argv[]) {
         }
     }
 
+
+    //Crear primer Job y encolarlo
+    t_job* primerJob= malloc(sizeof(t_job));
+
+    primerJob->path=malloc(strlen(path_job_inicial)+1);
+    strcpy(primerJob->path,path_job_inicial);
+
+    primerJob->JID=contadorJID;
+    contadorJID++;
+
+    primerJob->estado = NEW;
+    
     finalizar_planificador();
     return EXIT_SUCCESS;
 }

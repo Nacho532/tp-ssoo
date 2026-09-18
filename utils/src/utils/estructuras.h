@@ -9,13 +9,14 @@
 
 //ESTRUCTURAS PLANIFICADOR
 
-typedef struct{
-    int JID;
-    char* path;
-    t_contexto contexto;
-    t_estadisticas estadisticas;
-    STATE estado;
-}t_job;
+
+typedef enum{
+    NEW,
+    READY,
+    EXEC,
+    BLOCKED,
+    EXIT
+}STATE;
 
 typedef struct{
     uint64_t tiempo_total;
@@ -28,16 +29,6 @@ typedef struct{
     uint32_t cantidad_transiciones;
 
 }t_estadisticas;
-
-typedef enum{
-    NEW,
-    READY,
-    EXEC,
-    BLOCKED,
-    EXIT
-}STATE;
-
-
 
 typedef struct{
     uint32_t pc;
@@ -58,6 +49,14 @@ typedef struct{
     uint32_t e2;
     uint32_t e3;
 }t_contexto;
+
+typedef struct{
+    int JID;
+    char* path;
+    t_contexto contexto;
+    t_estadisticas estadisticas;
+    STATE estado;
+}t_job;
 
 
 #endif
