@@ -6,16 +6,18 @@
 #include <string.h>
 #include <commons/string.h>
 #include "buffer.h"
+#include <semaphore.h>
 
 //ESTRUCTURAS PLANIFICADOR
 
-typedef struct{
-    int JID;
-    char* path;
-    t_contexto contexto;
-    t_estadisticas estadisticas;
-    STATE estado;
-}t_job;
+
+typedef enum{
+    NEW,
+    READY,
+    EXEC,
+    BLOCKED,
+    EXIT
+}STATE;
 
 typedef struct{
     uint64_t tiempo_total;
@@ -28,16 +30,6 @@ typedef struct{
     uint32_t cantidad_transiciones;
 
 }t_estadisticas;
-
-typedef enum{
-    NEW,
-    READY,
-    EXEC,
-    BLOCKED,
-    EXIT
-}STATE;
-
-
 
 typedef struct{
     uint32_t pc;
@@ -59,5 +51,15 @@ typedef struct{
     uint32_t e3;
 }t_contexto;
 
+typedef struct{
+    int JID;
+    char* path;
+    t_contexto contexto;
+    t_estadisticas estadisticas;
+    STATE estado;
+}t_job;
+
+extern t_list * colaNew;
+extern sem_t semaforo_elementos_new;
 
 #endif

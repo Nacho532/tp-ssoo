@@ -39,7 +39,22 @@ int main(int argc, char* argv[]) {
             pthread_detach(hilo_core);
         }
     }
+    //inicializacion de listas 
+    colaNew = list_create();
 
+    //Crear primer Job y encolarlo
+    t_job* primerJob= malloc(sizeof(t_job));
+
+    primerJob->path=malloc(strlen(path_job_inicial)+1);
+    strcpy(primerJob->path,path_job_inicial);
+
+    primerJob->JID=contadorJID;
+    contadorJID++;
+
+    primerJob->estado = NEW;
+
+    list_add(colaNew,primerJob);
+    
     finalizar_planificador();
     return EXIT_SUCCESS;
 }
