@@ -101,3 +101,32 @@ void enviar_handshake(int32_t fd_conexion, char* p_identificador) {
     return;
 }
 
+const char* op_code_to_string(t_operacion op_code) {
+    switch (op_code) {
+        case HANDSHAKE: return "HANDSHAKE";
+        case DISPATCH: return "DISPATCH";
+        case SAVE_INSTRUCTIONS: return "SAVE_INSTRUCTIONS";
+        case SYSCALL: return "SYSCALL";
+        case INTERRUPT: return "INTERRUPT";
+        case FETCH: return "FETCH";
+        case CONSULTA_MEMORIA_PROCESO: return "CONSULTA_MEMORIA_PROCESO";
+        case READ_MEMORIA: return "READ_MEMORIA";
+        case WRITE_MEMORIA: return "WRITE_MEMORIA";
+        case CONSULTA_MARCO: return "CONSULTA_MARCO";
+        case LEER_PAGINA_COMPLETA: return "LEER_PAGINA_COMPLETA";
+        case ACTUALIZAR_PAGINA_COMPLETA: return "ACTUALIZAR_PAGINA_COMPLETA";
+        case HANDSHAKE_CORE: return "HANDSHAKE_CORE";
+        case PEDIR_CONTEXTO: return "PEDIR_CONTEXTO";
+        case ACTUALIZAR_CONTEXTO: return "ACTUALIZAR_CONTEXTO";
+        case CONTEXTO_ENVIADO: return "CONTEXTO_ENVIADO";
+        case CREAR_JOB: return "CREAR_JOB";
+        case TERMINAR_JOB: return "TERMINAR_JOB";
+        case OK: return "OK";
+        case ERROR: return "ERROR";
+        case BSOD: return "BSOD";
+        case COOP_EXIT: return "COOP_EXIT";
+        case COOP_SYSCALL: return "COOP_SYSCALL";
+        case COOP_INTERRUPCION: return "COOP_INTERRUPCION";
+        default: return "UNKNOWN_OP_CODE";
+    }
+}

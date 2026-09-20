@@ -15,10 +15,10 @@ void atender_planificador(int socket_cliente) {
             break;
         }
 
-        log_info(logger, "Paquete de prueba recibido del Planificador con OP_CODE: %d", paquete->codigo_operacion);
+        log_info(logger, "Paquete de prueba recibido del Planificador con OP_CODE: %s", op_code_to_string(paquete->codigo_operacion));
 
         switch (paquete->codigo_operacion) {
-            case CREAR_PROCESO: {
+            case CREAR_JOB: {
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 int32_t length = buffer_read_int32(paquete->buffer);
                 char* path = buffer_read_string(paquete->buffer, &length);
@@ -28,7 +28,7 @@ void atender_planificador(int socket_cliente) {
                 free(path);
 
                 // Responde OK al Planificador
-                t_buffer* buf_respuesta = buffer_create(0);
+                t_buffer* buf_respuesta = buffer_create(1);
                 t_paquete* paquete_respuesta = crear_paquete(OK, buf_respuesta);
                 enviar_paquete(paquete_respuesta, socket_cliente);
                 break;

@@ -15,7 +15,7 @@ void atender_core(int socket_cliente, char* id_core) {
             break;
         }
 
-        log_info(logger, "Paquete de prueba recibido del Core %s con OP_CODE: %d", id_core, paquete->codigo_operacion);
+        log_info(logger, "Paquete de prueba recibido del Core %s con OP_CODE: %s", id_core, op_code_to_string(paquete->codigo_operacion));
         
         switch (paquete->codigo_operacion) {
             case FETCH: {
@@ -32,6 +32,12 @@ void atender_core(int socket_cliente, char* id_core) {
                 buffer_add_string(buf_respuesta, len_instruccion, instruccion);
 
                 t_paquete* paquete_respuesta = crear_paquete(FETCH, buf_respuesta);
+                enviar_paquete(paquete_respuesta, socket_cliente);
+                break;
+            }
+            case HANDSHAKE_CORE: {
+                t_buffer* buf_respuesta = buffer_create(1);
+                t_paquete* paquete_respuesta = crear_paquete(OK, buf_respuesta);
                 enviar_paquete(paquete_respuesta, socket_cliente);
                 break;
             }

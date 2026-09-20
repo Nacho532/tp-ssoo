@@ -7,7 +7,7 @@
 #include "planificador_to_core.h"
 #include <utils/conexion.h>
 #include <pthread.h>
-#include <estructuras.h>
+#include <utils/estructuras.h>
 #include <stdio.h>
 #include <stdlib.h>
 

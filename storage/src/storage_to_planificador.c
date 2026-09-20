@@ -30,7 +30,7 @@ void* atender_planificador(void* arg) {
                 break;
             }
 
-            log_info(logger, "Paquete de prueba recibido de %s con OP_CODE: %d", identificador, paquete->codigo_operacion);
+            log_info(logger, "Paquete de prueba recibido de %s con OP_CODE: %s", identificador, op_code_to_string(paquete->codigo_operacion));
             
             // Echo de confirmación al Planificador para probar ida y vuelta
             t_buffer* buf_respuesta = buffer_create(sizeof(uint32_t));

@@ -21,31 +21,19 @@ typedef enum {
     SYSCALL,
     INTERRUPT,
     FETCH,
-    IO,
     CONSULTA_MEMORIA_PROCESO,
-    TERMINAR_PROCESO, 
     READ_MEMORIA,
     WRITE_MEMORIA,
-    DUMP_MEMORY_SYSCALL,
-    SUSPENDER_PROCESO,
-    DESSUSPENDER_PROCESO,
     CONSULTA_MARCO,
     LEER_PAGINA_COMPLETA,
     ACTUALIZAR_PAGINA_COMPLETA,
-    HANDSHAKE_CPU,
-    HANDSHAKE_IO,
-    HANDSHAKE_MEMORY_STICK,
-    HANDSHAKE_SWAP,
+    HANDSHAKE_CORE,
     PEDIR_CONTEXTO,
     ACTUALIZAR_CONTEXTO,
-    HANDSHAKE_CPU_DISPATCH,
-    HANDSHAKE_CPU_INTERRUPT, 
     CONTEXTO_ENVIADO,
-    CREAR_PROCESO,
+    CREAR_JOB,
+    TERMINAR_JOB,
     OK,
-    CREAR_SEGMENTO,
-    ELIMINAR_SEGMENTO,
-    NECESITA_COMPACTACION,
     ERROR,
     BSOD,
     COOP_EXIT,
@@ -82,5 +70,7 @@ char* recibir_handshake(int32_t fd_conexion);
 
 void enviar_handshake(int32_t fd_conexion, char* p_identificador);
 
+//Constante que devuelve el string correspondiente a un codigo de operacion
+const char* op_code_to_string(t_operacion op_code);
 
 #endif
