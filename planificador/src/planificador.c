@@ -58,3 +58,45 @@ int main(int argc, char* argv[]) {
     finalizar_planificador();
     return EXIT_SUCCESS;
 }
+
+
+//Corto plazo FIFO-->LAU
+//Corto plazo HRRN-->David
+//Corto plazo RR --> David
+
+void corto_plazo() {
+    char* algoritmo_config = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
+    if (string_equals_ignore_case(algoritmo_config, "FIFO")) {
+        planificar_fifo_corto_plazo();
+    }
+    else if (string_equals_ignore_case(algoritmo_config, "HRRN")) {
+        planificar_sjf_corto_plazo();
+    }
+    else if (string_equals_ignore_case(algoritmo_config, "RR")) {
+        planificar_srt_corto_plazo();
+    }
+    else {
+        log_error(logger, "Algoritmo desconocido para planificador de corto plazo.");
+    }
+    return;
+}
+
+void planificar_rr_corto_plazo(){
+    int32_t quantum = atoi(config_get_string_value(config, "RR_QUANTUM"));
+    bool esta_vacia = list_is_empty(cola_ready);
+    if(esta_vacia){
+        //espera semaforo de largo plazo a que haya al menos un job
+    }
+    t_job* job = list_get(cola_ready, 0);
+    //antes de mmandarlo a ejecutar le creas el temporal create, que deberia esta en el struct del job
+    pasar_a_exec(job);
+
+}
+
+void pasar_a_exec(){
+    //aca
+}
+
+void planificar_hrrn_corto_plazo(){
+
+}

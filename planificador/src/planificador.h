@@ -13,4 +13,16 @@
 
 extern int contadorJID=0;
 
+//queues
+t_list *cola_new;
+t_list *cola_ready;
+t_list *cola_exec;
+t_list *cola_blocked;
+
+//planificadores
+void corto_plazo();
+void planificar_fifo_corto_plazo();
+void planificar_rr_corto_plazo();
+void planificar_hrrn_corto_plazo();
+
 #endif /* PLANIFICADOR_H_ */
