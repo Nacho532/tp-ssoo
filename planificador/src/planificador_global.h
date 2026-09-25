@@ -3,14 +3,55 @@
 
 #include <commons/log.h>
 #include <commons/config.h>
+#include <commons/collections/list.h>
+#include <commons/temporal.h>
+#include <commons/string.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <string.h>
+#include <pthread.h>
+#include <semaphore.h>
 
+//logger y config
 extern t_log* logger;
 extern t_config* config;
+
+//sockets con placa y storage
 extern int socket_placa;
 extern int socket_storage;
+
+//sockets de escucha
+extern int fd_escucha_dispatch;
+extern int fd_escucha_interrupt;
+
+//contador de JIDs
+extern int32_t contador_JID;
+
+//colas de estados
+extern t_list* cola_new;
+extern t_list* cola_ready;
+extern t_list* cola_exec;
+extern t_list* cola_blocked;
+
+// Lista de CPUs conectadas
+extern t_list* cpu_list;
+
+// Mutex
+extern pthread_mutex_t mutex_new;
+extern pthread_mutex_t mutex_ready;
+extern pthread_mutex_t mutex_exec;
+extern pthread_mutex_t mutex_blocked;
+extern pthread_mutex_t mutex_cpu_list;
+extern pthread_mutex_t mutex_placa;
+extern pthread_mutex_t mutex_storage;
+
+// Semáforos
+extern sem_t sem_corto_plazo;
+extern sem_t sem_largo_plazo;
+
+// Flag de vida
+extern bool inicio_modulo;
 
 void iniciar_logger_config(char* path_config);
 void finalizar_planificador(void);
