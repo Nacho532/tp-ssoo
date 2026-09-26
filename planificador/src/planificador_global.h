@@ -38,13 +38,13 @@ extern t_list* cola_blocked;
 extern t_list* cpu_list;
 
 // Mutex
-extern pthread_mutex_t mutex_new;
-extern pthread_mutex_t mutex_ready;
-extern pthread_mutex_t mutex_exec;
-extern pthread_mutex_t mutex_blocked;
-extern pthread_mutex_t mutex_cpu_list;
-extern pthread_mutex_t mutex_placa;
-extern pthread_mutex_t mutex_storage;
+extern sem_t mutex_new;
+extern sem_t mutex_ready;
+extern sem_t mutex_exec;
+extern sem_t mutex_blocked;
+extern sem_t mutex_cpu_list;
+extern sem_t mutex_placa;
+extern sem_t mutex_storage;
 
 // Semáforos
 extern sem_t sem_corto_plazo;

@@ -9,20 +9,6 @@ int main(int argc, char* argv[]) {
     char* path_config = argv[1];
     char* path_job_inicial = argv[2];
 
-    iniciar_logger_config(path_config);
-    log_info(logger, "Iniciando Planificador. Job Inicial: %s", path_job_inicial);
-
-    cola_new     = list_create();
-    cola_ready   = list_create();
-    cola_exec    = list_create();
-    cola_blocked = list_create();
-    cpu_list     = list_create();
-
-    sem_init(&sem_corto_plazo, 0, 0);
-    sem_init(&sem_largo_plazo, 0, 0);
-
-    inicio_modulo = true;
-
     // 2. Conectar a Placa y Storage
     socket_placa   = conectar_con_placa();
     socket_storage = conectar_con_storage();
@@ -66,6 +52,43 @@ int main(int argc, char* argv[]) {
     inicio_modulo = false;
     finalizar_planificador();
     return EXIT_SUCCESS;
+}
+
+void iniciar_modulo() {
+    config = crear_config("kernel");
+    logger = crear_log(config, "kernel");
+    log_debug(logger, "Config y Logger creados correctamente.");
+
+    iniciar_logger_config(path_config);
+    log_info(logger, "Iniciando Planificador. Job Inicial: %s", path_job_inicial);
+
+    cola_new = list_create();
+    cola_ready = list_create();
+    cola_exec = list_create();
+    cola_blocked = list_create();
+    cpu_list = list_create();
+
+
+    sem_init(&mutex_new, 0, 0);
+    sem_init(&mutex_ready, 0, 1);
+    sem_init(&mutex_blocked, 0, 1);
+    sem_init(&mutex_exec, 0, 1);
+    sem_init(&mutex_cpu_list, 0, 1);
+    sem_init(&mutex_placa, 0, 1);
+    sem_init(&mutex_storage, 0, 1);
+
+    sem_init(&sem_corto_plazo, 0, 0);
+    sem_init(&sem_largo_plazo, 0, 0);
+
+    inicio_modulo = true;
+}
+
+void crear_y_encolar_job_inicial(char* path_job_inicial) {
+    log_info(logger, "Creando Job inicial con path: %s", path_job_inicial);
+
+    t_job* job = crear_proceso(path_job_inicial);
+    enviar_crear_job_a_placa(job->JID, path_job_inicial);
+    pasar_a_new(job);
 }
 
 char* estado_to_string(t_estado estado) {
