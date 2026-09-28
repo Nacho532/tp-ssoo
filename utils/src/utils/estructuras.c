@@ -111,4 +111,51 @@ io_ack desempaquetar_io_ack(t_buffer* buffer) {
     ack.ok = buffer_read_uint8(buffer);
     return ack;
 }
+/* Empaque desempaque Core*/
+t_buffer* empaquetar_contexto(t_contexto* contexto) {
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 14);
 
+    buffer_add_int32(buffer, contexto->pc);
+
+    buffer_add_int32(buffer, contexto->p0);
+    buffer_add_int32(buffer, contexto->p1);
+    buffer_add_int32(buffer, contexto->p2);
+    buffer_add_int32(buffer, contexto->p3);
+    buffer_add_int32(buffer, contexto->p4);
+    buffer_add_int32(buffer, contexto->p5);
+
+    buffer_add_int32(buffer, contexto->ax);
+    buffer_add_int32(buffer, contexto->bx);
+    buffer_add_int32(buffer, contexto->cx);
+    buffer_add_int32(buffer, contexto->dx);
+
+    buffer_add_int32(buffer, contexto->e1);
+    buffer_add_int32(buffer, contexto->e2);
+    buffer_add_int32(buffer, contexto->e3);
+
+    return buffer;
+}
+
+t_contexto desempaquetar_contexto(t_buffer* buffer) {
+    t_contexto contexto;
+
+    contexto.pc = buffer_read_int32(buffer);
+
+    contexto.p0 = buffer_read_int32(buffer);
+    contexto.p1 = buffer_read_int32(buffer);
+    contexto.p2 = buffer_read_int32(buffer);
+    contexto.p3 = buffer_read_int32(buffer);
+    contexto.p4 = buffer_read_int32(buffer);
+    contexto.p5 = buffer_read_int32(buffer);
+
+    contexto.ax = buffer_read_int32(buffer);
+    contexto.bx = buffer_read_int32(buffer);
+    contexto.cx = buffer_read_int32(buffer);
+    contexto.dx = buffer_read_int32(buffer);
+
+    contexto.e1 = buffer_read_int32(buffer);
+    contexto.e2 = buffer_read_int32(buffer);
+    contexto.e3 = buffer_read_int32(buffer);
+
+    return contexto;
+}

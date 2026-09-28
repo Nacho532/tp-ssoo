@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include <utils/paquete.h>
 #include <utils/estructuras.h>
+#include "ciclo_instruccion.h"
 
 
 typedef enum {

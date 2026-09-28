@@ -80,4 +80,7 @@ io_stdin_response desempaquetar_io_stdin_response(t_buffer* buffer);
 t_buffer* empaquetar_io_ack(io_ack* ack);
 io_ack desempaquetar_io_ack(t_buffer* buffer);
 
+t_buffer* empaquetar_contexto(t_contexto* contexto);
+t_contexto desempaquetar_contexto(t_buffer* buffer);
+
 #endif
