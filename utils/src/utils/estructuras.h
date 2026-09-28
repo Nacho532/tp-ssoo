@@ -6,6 +6,8 @@
 #include <string.h>
 #include <commons/string.h>
 #include "buffer.h"
+#include <semaphore.h>
+
 
 
 typedef struct {
@@ -30,55 +32,60 @@ typedef enum {
     FIN_JOB
 } t_motivo_devolucion;
 
-// ─── Tipos de solicitud IO ───────────────────────────────────────────────────
+//ESTRUCTURAS PLANIFICADOR
 
-typedef enum {
-    IO_STDIN,
-    IO_STDOUT,
-    IO_SLEEP
-} tipo_io;
 
-typedef struct {
-    uint32_t pid;
-    uint32_t cantidad_bytes;
-} io_stdin_request;
+typedef enum{
+    NEW,
+    READY,
+    EXEC,
+    BLOCKED,
+    EXIT
+}STATE;
 
-typedef struct {
-    uint32_t pid;
-    uint32_t longitud;
-    char*    contenido;
-} io_stdout_request;
 
-typedef struct {
-    uint32_t pid;
-    uint32_t tiempo_ms;
-} io_sleep_request;
+typedef struct{
+    uint64_t tiempo_total;
+    uint64_t tiempo_en_ready;
+    uint64_t tiempo_en_new;
+    uint32_t memoria_dinamica_maxima;
+    uint32_t memoria_dinamica_actual;
+    uint32_t cantidad_syscalls;
+    uint32_t cantidad_page_faults;
+    uint32_t cantidad_transiciones;
 
-typedef struct {
-    uint32_t longitud;
-    char*    contenido;
-} io_stdin_response;
+}t_estadisticas;
 
-typedef struct {
-    uint8_t ok;
-} io_ack;
+typedef struct{
+    uint32_t pc;
 
-// ─── Funciones de empaquetar/desempaquetar solicitudes IO ────────────────────
+    uint32_t p0;
+    uint32_t p1;
+    uint32_t p2;
+    uint32_t p3;
+    uint32_t p4;
+    uint32_t p5;
 
-t_buffer* empaquetar_io_stdin_request(io_stdin_request* req);
-io_stdin_request desempaquetar_io_stdin_request(t_buffer* buffer);
+    uint32_t ax;
+    uint32_t bx;
+    uint32_t cx;
+    uint32_t dx;
 
-t_buffer* empaquetar_io_stdout_request(io_stdout_request* req);
-io_stdout_request desempaquetar_io_stdout_request(t_buffer* buffer);
+    uint32_t e1;
+    uint32_t e2;
+    uint32_t e3;
+}t_contexto;
 
-t_buffer* empaquetar_io_sleep_request(io_sleep_request* req);
-io_sleep_request desempaquetar_io_sleep_request(t_buffer* buffer);
+typedef struct{
+    int JID;
+    char* path;
+    t_contexto contexto;
+    t_estadisticas estadisticas;
+    STATE estado;
+}t_job;
 
-t_buffer* empaquetar_io_stdin_response(io_stdin_response* resp);
-io_stdin_response desempaquetar_io_stdin_response(t_buffer* buffer);
-
-t_buffer* empaquetar_io_ack(io_ack* ack);
-io_ack desempaquetar_io_ack(t_buffer* buffer);
+extern t_list * colaNew;
+extern sem_t semaforo_elementos_new;
 
 t_buffer* empaquetar_contexto(t_contexto* contexto);
 t_contexto desempaquetar_contexto(t_buffer* buffer);

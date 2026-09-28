@@ -1,17 +1,11 @@
 #include "placa_to_planificador.h"
-#include "placa_global.h"
-#include <utils/conexion.h>
-#include <utils/paquete.h>
-#include <utils/buffer.h>
+
 
 void atender_planificador(int socket_cliente) {
-    // Log mínimo y obligatorio requerido por el enunciado[cite: 11]
     log_info(logger, "## Módulo: Planificador"); 
     
-    // Responder con Handshake confirmando que somos la Placa
     enviar_handshake(socket_cliente, "PLACA");
 
-    // Loop de prueba de serialización (Checkpoint 1)[cite: 11]
     while (1) {
         t_paquete* paquete = recibir_paquete(socket_cliente);
         
@@ -21,13 +15,28 @@ void atender_planificador(int socket_cliente) {
             break;
         }
 
-        log_info(logger, "Paquete de prueba recibido del Planificador con OP_CODE: %d", paquete->codigo_operacion);
-        
-        // Echo de confirmación
-        t_buffer* buf_respuesta = buffer_create(sizeof(uint32_t));
-        buffer_add_int32(buf_respuesta, 1);
-        t_paquete* paquete_respuesta = crear_paquete(OK, buf_respuesta);
-        enviar_paquete(paquete_respuesta, socket_cliente);
+        log_info(logger, "Paquete de prueba recibido del Planificador con OP_CODE: %s", op_code_to_string(paquete->codigo_operacion));
+
+        switch (paquete->codigo_operacion) {
+            case CREAR_JOB: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                int32_t length = buffer_read_int32(paquete->buffer);
+                char* path = buffer_read_string(paquete->buffer, &length);
+
+                // Instancia la memoria de instrucciones para el nuevo Job
+                crear_memoria_instrucciones_job(jid, path);
+                free(path);
+
+                // Responde OK al Planificador
+                t_buffer* buf_respuesta = buffer_create(1);
+                t_paquete* paquete_respuesta = crear_paquete(OK, buf_respuesta);
+                enviar_paquete(paquete_respuesta, socket_cliente);
+                break;
+            }
+            default:
+                log_warning(logger, "Operación desconocida del Planificador con OP_CODE: %d", paquete->codigo_operacion);
+                break;
+        }
 
         destruir_paquete(paquete);
     }

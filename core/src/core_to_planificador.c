@@ -55,7 +55,11 @@ bool probar_comunicacion_planificador(int socket_fd) {
     buffer_add_int32(buffer, atoi(id_core));
 
     
-    t_paquete* paquete = crear_paquete(HANDSHAKE_CORE_DISPATCH, buffer);
+
+    //t_paquete* paquete = crear_paquete(HANDSHAKE_CORE_DISPATCH, buffer);
+
+    t_paquete* paquete = crear_paquete(HANDSHAKE_CORE, buffer);
+
     enviar_paquete(paquete, socket_fd);
 
     t_paquete* respuesta = recibir_paquete(socket_fd);
@@ -65,7 +69,7 @@ bool probar_comunicacion_planificador(int socket_fd) {
         return false;
     }
 
-    log_info(logger, "Respuesta de prueba recibida del Planificador con OP_CODE: %d", respuesta->codigo_operacion);
+    log_info(logger, "Respuesta de prueba recibida del Planificador con OP_CODE: %s", op_code_to_string(respuesta->codigo_operacion));
     destruir_paquete(respuesta);
     return true;
 }

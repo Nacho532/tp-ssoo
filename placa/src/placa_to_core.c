@@ -1,17 +1,11 @@
 #include "placa_to_core.h"
-#include "placa_global.h"
-#include <utils/conexion.h>
-#include <utils/paquete.h>
-#include <utils/buffer.h>
+
 
 void atender_core(int socket_cliente, char* id_core) {
-    // Log mínimo y obligatorio requerido por el enunciado[cite: 11]
     log_info(logger, "## Módulo: Core %s", id_core); 
     
-    // Responder con Handshake confirmando que somos la Placa
     enviar_handshake(socket_cliente, "PLACA");
 
-    // Loop de prueba de serialización (Checkpoint 1)[cite: 11]
     while (1) {
         t_paquete* paquete = recibir_paquete(socket_cliente);
         
@@ -21,13 +15,36 @@ void atender_core(int socket_cliente, char* id_core) {
             break;
         }
 
-        log_info(logger, "Paquete de prueba recibido del Core %s con OP_CODE: %d", id_core, paquete->codigo_operacion);
+        log_info(logger, "Paquete de prueba recibido del Core %s con OP_CODE: %s", id_core, op_code_to_string(paquete->codigo_operacion));
         
-        // Echo de confirmación
-        t_buffer* buf_respuesta = buffer_create(sizeof(uint32_t));
-        buffer_add_int32(buf_respuesta, 1);
-        t_paquete* paquete_respuesta = crear_paquete(OK, buf_respuesta);
-        enviar_paquete(paquete_respuesta, socket_cliente);
+        switch (paquete->codigo_operacion) {
+            case FETCH: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                int32_t pc = buffer_read_int32(paquete->buffer);
+
+                char* instruccion = obtener_instruccion(jid, pc);
+                
+                // Empaqueta la instrucción obtenida (Tamaño + String)
+                int32_t len_instruccion = strlen(instruccion) + 1;
+                t_buffer* buf_respuesta = buffer_create(sizeof(int32_t) + len_instruccion);
+                
+                buffer_add_int32(buf_respuesta, len_instruccion);
+                buffer_add_string(buf_respuesta, len_instruccion, instruccion);
+
+                t_paquete* paquete_respuesta = crear_paquete(FETCH, buf_respuesta);
+                enviar_paquete(paquete_respuesta, socket_cliente);
+                break;
+            }
+            case HANDSHAKE_CORE: {
+                t_buffer* buf_respuesta = buffer_create(1);
+                t_paquete* paquete_respuesta = crear_paquete(OK, buf_respuesta);
+                enviar_paquete(paquete_respuesta, socket_cliente);
+                break;
+            }
+            default:
+                log_warning(logger, "Operación desconocida del Core %s con OP_CODE: %d", id_core, paquete->codigo_operacion);
+                break;
+        }
 
         destruir_paquete(paquete);
     }
