@@ -35,6 +35,7 @@ typedef enum {
     TERMINAR_JOB,
     OK,
     ERROR,
+    BSOD,
     COOP_EXIT,
     COOP_SYSCALL,
     COOP_INTERRUPCION,
