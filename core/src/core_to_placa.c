@@ -55,10 +55,37 @@ bool probar_comunicacion_placa(int socket_fd) {
 }
 
 char* fetch(int socket, int jid, uint32_t pc) {
-    log_info(logger, "## JID: %d - FETCH - Program Counter: %d", jid, pc); // Log mínimo y obligatorio[cite: 1]
     
-    // armar un paquete pidiendo la instrucción a la placa enviando el PC.
+    log_info(logger, "## JID: %d - FETCH - Program Counter: %u", jid, pc);
 
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 2);
+    buffer_add_int32(buffer, jid);
+    buffer_add_int32(buffer, pc);
 
-    return strdup("SET AX 1"); // esta mockeado para que compule, cuando se implemente la funcion hay que sacar el "SET AX 1" y que devuela la instruccion
+    t_paquete* paquete = crear_paquete(FETCH, buffer);
+    enviar_paquete(paquete, socket);
+
+    t_paquete* respuesta = recibir_paquete(socket);
+
+    if ( respuesta == NULL || respuesta->codigo_operacion == (uint8_t)-1) {
+        log_error( logger, "Error al recibir instruccion desde Placa");
+        if (respuesta != NULL) {
+            destruir_paquete(respuesta);
+        }
+        return NULL;
+    }
+
+    if (respuesta->codigo_operacion != FETCH) {
+        log_error( logger, "Se esperaba FETCH pero se recibio OP_CODE: %d", respuesta->codigo_operacion);
+        destruir_paquete(respuesta);
+        return NULL;
+    }
+
+    int32_t longitud = buffer_read_int32(respuesta->buffer);
+
+    char* instruccion = buffer_read_string( respuesta->buffer, &longitud );
+
+    destruir_paquete(respuesta);
+
+    return instruccion;
 }

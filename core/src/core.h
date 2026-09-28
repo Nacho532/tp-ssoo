@@ -11,7 +11,7 @@
 #include <pthread.h>
 #include <utils/paquete.h>
 #include <utils/estructuras.h>
-#include "ciclo_instruccion.h"
+
 
 
 typedef enum {
@@ -52,6 +52,7 @@ typedef struct {
     bool modifico_pc;
     t_motivo_devolucion motivo;
 } t_resultado_execute;
+
 
 
 t_instruccion decode(char* instruccion_cruda);

@@ -145,6 +145,8 @@ t_instruccion decode(char* instruccion_cruda) {
         instruccion.operacion = OP_JNZ;
         instruccion.parametro1 = strdup(partes[1]);
         instruccion.parametro2 = strdup(partes[2]);
+    } else if (strcmp(partes[0], "EXIT") == 0) {
+        instruccion.operacion = OP_EXIT;
     } else {
         instruccion.operacion = OP_POR_IMPLEMENTAR;
     }
@@ -172,7 +174,7 @@ t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, 
         case OP_SUM: {
             log_info(logger, "## JID: %d - Ejecutando: SUM - %s %s", jid, instruccion->parametro1, instruccion->parametro2);
             uint32_t a = get_registro(registros, instruccion->parametro1);
-            uint32_t b = get_registro(registros, instruccion->parametro2);
+            uint32_t b = resolver_valor(registros, instruccion->parametro2);
             set_registro(registros, instruccion->parametro1, a + b);
             break;
         }
@@ -180,7 +182,7 @@ t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, 
         case OP_SUB: {
             log_info(logger, "## JID: %d - Ejecutando: SUB - %s %s", jid, instruccion->parametro1, instruccion->parametro2);
             uint32_t a = get_registro(registros, instruccion->parametro1);
-            uint32_t b = get_registro(registros, instruccion->parametro2);
+            uint32_t b = resolver_valor(registros, instruccion->parametro2);
             set_registro(registros, instruccion->parametro1, a - b);
             break;
         }
@@ -194,11 +196,17 @@ t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, 
             }
             break;
         }
+        case OP_EXIT: {
+            log_info(logger, "## JID: %d - Ejecutando: EXIT", jid);
+            resultado.sigue_ejecutando = false;
+            resultado.motivo = FIN_JOB;
+            break;
+        }
 
         default:
             log_warning(logger, "## JID: %d - Instrucción todavía no implementada", jid);
             resultado.sigue_ejecutando = false;
-            resultado.motivo = FIN_JOB; // placeholder hasta EXIT/syscalls reales
+            resultado.motivo = FIN_JOB;
             break;
     }
 
