@@ -1,5 +1,5 @@
 #include "estructuras.h"
-
+#include <commons/collections/list.h>
 
 t_buffer* empaquetar_registros(t_registros* regs) {
     t_buffer* buffer = buffer_create(sizeof(uint32_t) * 14);
@@ -39,7 +39,7 @@ t_registros* desempaquetar_registros(t_buffer* buffer) {
     return regs;
 }
 // ─── Funciones de empaquetar/desempaquetar solicitudes IO ────────────────────
-
+/*ESTO ES NO VA TENGO ENTENDIDO 
 t_buffer* empaquetar_io_stdin_request(io_stdin_request* req) {
     t_buffer* buffer = buffer_create(sizeof(uint32_t) * 2);
     buffer_add_int32(buffer, req->pid);
@@ -111,6 +111,7 @@ io_ack desempaquetar_io_ack(t_buffer* buffer) {
     ack.ok = buffer_read_uint8(buffer);
     return ack;
 }
+*/    
 /* Empaque desempaque Core*/
 t_buffer* empaquetar_contexto(t_contexto* contexto) {
     t_buffer* buffer = buffer_create(sizeof(uint32_t) * 14);

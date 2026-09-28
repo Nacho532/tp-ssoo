@@ -1,5 +1,5 @@
 #include "ciclo_instruccion.h"
-
+/*
 char* fetch(uint32_t jid, uint32_t pc) {
     t_buffer* buffer = buffer_create(sizeof(uint32_t) * 2);
 
@@ -58,7 +58,7 @@ char* fetch(uint32_t jid, uint32_t pc) {
 
     return instruccion;
 }
-
+*/
 void ejecutar_exit(
     uint32_t jid,
     t_contexto* contexto

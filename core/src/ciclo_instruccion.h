@@ -11,7 +11,7 @@
 
 #include "core_global.h"
 
-char* fetch(uint32_t jid, uint32_t pc);
+//char* fetch(uint32_t jid, uint32_t pc);
 
 void ejecutar_exit(
     uint32_t jid,
