@@ -65,7 +65,7 @@ int main(int argc, char* argv[]) {
                 destruir_paquete(paquete_planificador);
             break;
         }
-        if (paquete_planificador->codigo_operacion != EJECUTAR) {
+        if (paquete_planificador->codigo_operacion != DISPATCH) {
             log_error(logger, "Operación inesperada del Planificador: %d", paquete_planificador->codigo_operacion);
             destruir_paquete(paquete_planificador);
             break;
