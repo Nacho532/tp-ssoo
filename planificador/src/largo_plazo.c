@@ -46,5 +46,5 @@ bool puede_ingresar_nuevo_job(void) {
 
     log_debug(logger, "Grado multiprogramación: %d/%d (R:%d E:%d B:%d)", total, grado_max, en_ready, en_exec, en_blocked);
 
-    return total <= grado_max;
+    return total < grado_max;
 }
