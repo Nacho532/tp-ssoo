@@ -5,11 +5,12 @@
 #include "planificador_to_placa.h"
 #include "planificador_to_storage.h"
 #include "planificador_to_core.h"
-#include "planificador_job_inicial.h"
 #include <utils/conexion.h>
 #include <utils/estructuras.h>
 #include <utils/paquete.h>
 #include <utils/buffer.h>
+#include <utils/config.h>
+#include <utils/log.h>
 typedef enum {
     NEW = 0,
     READY,
@@ -65,6 +66,8 @@ void* corto_plazo(void* arg);
 void planificar_fifo_corto_plazo(void);
 void planificar_rr_corto_plazo(void);
 void planificar_hrrn_corto_plazo(void);
+void crear_y_encolar_job_inicial(char* path);
+void iniciar_modulo(char* path);
 
 void pasar_a_new(t_job* job);
 void pasar_a_ready(t_job* job);
@@ -85,6 +88,7 @@ typedef struct {
     t_cpu* cpu;
     int32_t quantum_ms;
 } t_args_quantum;
+
 void* controlar_quantum(void* arg);
 
 double calcular_hrrn(t_job* job);

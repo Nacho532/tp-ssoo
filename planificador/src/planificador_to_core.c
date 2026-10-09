@@ -33,7 +33,7 @@ void agregar_cpu_dispatch(int32_t* socket_ptr) {
     log_info(logger, "## Módulo: %s", identificador);
     enviar_handshake(socket, "PLANIFICADOR");
 
-    pthread_mutex_lock(&mutex_cpu_list);
+    sem_wait(&mutex_cpu_list);
     t_cpu* cpu = buscar_cpu_por_id(identificador);
     if (cpu == NULL) {
         cpu = malloc(sizeof(t_cpu));
@@ -46,7 +46,7 @@ void agregar_cpu_dispatch(int32_t* socket_ptr) {
     } else {
         cpu->socket_dispatch = socket;
     }
-    pthread_mutex_unlock(&mutex_cpu_list);
+    sem_post(&mutex_cpu_list);
 
     log_debug(logger, "CPU DISPATCH registrada: %s (fd=%d)", identificador, socket);
 
@@ -86,7 +86,7 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
     }
     enviar_handshake(socket, "PLANIFICADOR");
 
-    pthread_mutex_lock(&mutex_cpu_list);
+    sem_wait(&mutex_cpu_list);
     t_cpu* cpu = buscar_cpu_por_id(identificador);
     if (cpu != NULL) {
         cpu->socket_interrupt = socket;
@@ -94,7 +94,7 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
     } else {
         log_warning(logger, "Interrupt de %s llegó antes que dispatch.", identificador);
     }
-    pthread_mutex_unlock(&mutex_cpu_list);
+    sem_post(&mutex_cpu_list);
 
     free(identificador);
 }
@@ -107,9 +107,9 @@ void atender_respuesta_cpu(t_cpu* cpu) {
 
         int32_t jid_huerfano = cpu->jid_ejecutando;
         if (jid_huerfano != -1) {
-            pthread_mutex_lock(&mutex_exec);
+            sem_wait(&mutex_exec);
             t_job* job = remover_job_de_exec(jid_huerfano);
-            pthread_mutex_unlock(&mutex_exec);
+            sem_post(&mutex_exec);
 
             if (job != NULL) {
                 if (job->cpu_id) { free(job->cpu_id); job->cpu_id = NULL; }
@@ -170,9 +170,9 @@ void atender_respuesta_cpu(t_cpu* cpu) {
 
             log_info(logger, "## (%d) - Solicitó syscall: %s", jid, nombre);
 
-            pthread_mutex_lock(&mutex_exec);
+            sem_wait(&mutex_exec);
             t_job* job = buscar_job_en_exec(jid);
-            pthread_mutex_unlock(&mutex_exec);
+            sem_post(&mutex_exec);
 
             if (job == NULL) {
                 log_error(logger, "Syscall de JID %d que no está en EXEC.", jid);
@@ -249,9 +249,9 @@ void atender_respuesta_cpu(t_cpu* cpu) {
         case COOP_PAGE_FAULT: {
             int32_t jid = buffer_read_int32(paquete->buffer);
 
-            pthread_mutex_lock(&mutex_exec);
+            sem_wait(&mutex_exec);
             t_job* job = remover_job_de_exec(jid);
-            pthread_mutex_unlock(&mutex_exec);
+            sem_post(&mutex_exec);
 
             if (job != NULL) {
                 job->estadisticas->cantidad_page_faults_generados++;

@@ -19,7 +19,7 @@ void* corto_plazo(void* arg) {
 void despachar_job(t_cpu* cpu) {
     sem_wait(&mutex_ready);
     t_job* job = list_remove(cola_ready, 0);
-    sem_post(mutex_ready);
+    sem_post(&mutex_ready);
 
     pasar_a_exec(job);
 
@@ -129,7 +129,7 @@ void planificar_hrrn_corto_plazo(void) {
         sem_post(&mutex_ready);
 
         double prioridad = calcular_hrrn(elegido);
-        log_info(logger,  "## (%d) - Prioridad HRRN calculada: %.2f - Estimación próxima ráfaga: %.2f", elegido->JID, prioridad, elegido->rafaga_estimada)
+        log_info(logger,  "## (%d) - Prioridad HRRN calculada: %.2f - Estimación próxima ráfaga: %.2f", elegido->JID, prioridad, elegido->rafaga_estimada);
         despachar_job(cpu);
     }
 }

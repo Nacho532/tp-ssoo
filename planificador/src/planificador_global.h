@@ -12,6 +12,8 @@
 #include <string.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <utils/conexion.h>
+#include <planificador.h>
 
 //logger y config
 extern t_log* logger;

@@ -18,6 +18,8 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    iniciar_modulo(path_config);
+
     // 3. Servidores
     fd_escucha_dispatch  = iniciar_servidor(config_get_string_value(config, "PUERTO_ESCUCHA"));
     fd_escucha_interrupt = iniciar_servidor(config_get_string_value(config, "PUERTO_ESCUCHA_INTERRUPT"));
@@ -30,18 +32,18 @@ int main(int argc, char* argv[]) {
     pthread_create(&administrador_cpus_dispatch,  NULL, (void*)administrar_cpus_dispatch,  NULL);
     pthread_detach(administrador_cpus_dispatch);
 
-    pthreat_t administrador_cpus_interrupt;
+    pthread_t administrador_cpus_interrupt;
     pthread_create(&administrador_cpus_interrupt, NULL, (void*)administrar_cpus_interrupt, NULL);
     pthread_detach(administrador_cpus_interrupt);
 
     //planificadores
     pthread_t planificador_largo_plazo;
-    pthread_create(&th_largo, NULL, largo_plazo, NULL);
-    pthread_detach(th_largo);
+    pthread_create(&planificador_largo_plazo, NULL, largo_plazo, NULL);
+    pthread_detach(planificador_largo_plazo);
     
     pthread_t planificador_corto_plazo;
-    pthread_create(&th_corto, NULL, corto_plazo, NULL);
-    pthread_detach(th_corto);
+    pthread_create(&planificador_corto_plazo, NULL, corto_plazo, NULL);
+    pthread_detach(planificador_corto_plazo);
 
     //job inicial
     crear_y_encolar_job_inicial(path_job_inicial);
@@ -54,13 +56,13 @@ int main(int argc, char* argv[]) {
     return EXIT_SUCCESS;
 }
 
-void iniciar_modulo() {
+void iniciar_modulo(char* path_config) {
     config = crear_config("kernel");
     logger = crear_log(config, "kernel");
     log_debug(logger, "Config y Logger creados correctamente.");
 
     iniciar_logger_config(path_config);
-    log_info(logger, "Iniciando Planificador. Job Inicial: %s", path_job_inicial);
+    log_info(logger, "Iniciando Planificado"); //poner el path del job incial.
 
     cola_new = list_create();
     cola_ready = list_create();
@@ -201,9 +203,9 @@ void pasar_a_blocked(t_job* job) {
 
     if (job->rafaga_actual) temporal_stop(job->rafaga_actual);
 
-    pthread_mutex_lock(&mutex_blocked);
+    sem_wait(&mutex_blocked);
     list_add(cola_blocked, job);
-    pthread_mutex_unlock(&mutex_blocked);
+    sem_post(&mutex_blocked);
 
     log_info(logger, "## (%d) Pasa del estado %s al estado BLOCKED", job->JID, estado_to_string(anterior));
 }
@@ -317,5 +319,5 @@ void enviar_interrupt(t_cpu* cpu, t_job* job) {
     t_buffer* buf = buffer_create(sizeof(int32_t));
     buffer_add_int32(buf, job->JID);
     t_paquete* paquete = crear_paquete(INTERRUPT, buf);
-    enviar_paquete(p, cpu->socket_interrupt);
+    enviar_paquete(paquete, cpu->socket_interrupt);
 }

@@ -17,16 +17,15 @@ t_list* cola_exec = NULL;
 t_list* cola_blocked = NULL;
 t_list* cpu_list = NULL;
 
-pthread_mutex_t mutex_new = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_blocked = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_cpu_list = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_placa = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_storage = PTHREAD_MUTEX_INITIALIZER;
-
 sem_t sem_corto_plazo;
 sem_t sem_largo_plazo;
+sem_t mutex_new;
+sem_t mutex_ready;
+sem_t mutex_exec;
+sem_t mutex_blocked;
+sem_t mutex_cpu_list;
+sem_t mutex_placa;
+sem_t mutex_storage;
 
 bool inicio_modulo = false;
 
@@ -48,7 +47,7 @@ void finalizar_planificador(void) {
     if (fd_escucha_interrupt != -1) liberar_conexion(fd_escucha_interrupt);
 
     //cerrar conexiones de CPUs
-    pthread_mutex_lock(&mutex_cpu_list);
+    sem_wait(&mutex_cpu_list);
     void _cerrar_cpu(void* c) {
         t_cpu* cpu = (t_cpu*)c;
         if (cpu->socket_dispatch  != -1) close(cpu->socket_dispatch);
@@ -57,7 +56,7 @@ void finalizar_planificador(void) {
         free(cpu);
     }
     list_destroy_and_destroy_elements(cpu_list, _cerrar_cpu);
-    pthread_mutex_unlock(&mutex_cpu_list);
+    sem_post(&mutex_cpu_list);
 
     //cerrar conexiones con Placa y Storage
     if (socket_placa   != -1) liberar_conexion(socket_placa);
@@ -70,13 +69,13 @@ void finalizar_planificador(void) {
     if (cola_blocked) list_destroy(cola_blocked);
 
     //destruir mutex y semáforos
-    pthread_mutex_destroy(&mutex_new);
-    pthread_mutex_destroy(&mutex_ready);
-    pthread_mutex_destroy(&mutex_exec);
-    pthread_mutex_destroy(&mutex_blocked);
-    pthread_mutex_destroy(&mutex_cpu_list);
-    pthread_mutex_destroy(&mutex_placa);
-    pthread_mutex_destroy(&mutex_storage);
+    sem_destroy(&mutex_new);
+    sem_destroy(&mutex_ready);
+    sem_destroy(&mutex_exec);
+    sem_destroy(&mutex_blocked);
+    sem_destroy(&mutex_cpu_list);
+    sem_destroy(&mutex_placa);
+    sem_destroy(&mutex_storage);
 
     sem_destroy(&sem_corto_plazo);
     sem_destroy(&sem_largo_plazo);
