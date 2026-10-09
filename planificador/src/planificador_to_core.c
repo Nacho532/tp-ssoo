@@ -23,17 +23,23 @@ void agregar_cpu_dispatch(int32_t* socket_ptr) {
     int32_t socket = *socket_ptr;
     free(socket_ptr);
 
-    char* identificador = recibir_handshake(socket);
-    if (identificador == NULL) {
-        log_error(logger, "Handshake DISPATCH fallido.");
+    t_paquete* paquete = recibir_paquete(socket);
+    if (paquete == NULL || paquete->codigo_operacion != HANDSHAKE_CORE_DISPATCH) {
+        log_error(logger, "Handshake DISPATCH fallido o OP_CODE incorrecto.");
+        if (paquete) destruir_paquete(paquete);
         liberar_conexion(socket);
         return;
     }
 
-    log_info(logger, "## Módulo: %s", identificador);
+    int32_t len = buffer_read_int32(paquete->buffer);
+    char* identificador = buffer_read_string(paquete->buffer, &len);
+    destruir_paquete(paquete);
+
+    log_info(logger, "## Módulo: Core %s (Canal Dispatch)", identificador);
     enviar_handshake(socket, "PLANIFICADOR");
 
     sem_wait(&mutex_cpu_list);
+
     t_cpu* cpu = buscar_cpu_por_id(identificador);
     if (cpu == NULL) {
         cpu = malloc(sizeof(t_cpu));
@@ -45,18 +51,25 @@ void agregar_cpu_dispatch(int32_t* socket_ptr) {
         list_add(cpu_list, cpu);
     } else {
         cpu->socket_dispatch = socket;
+        log_warning(logger, "CPU %s ya estaba registrada. Se actualiza socket_dispatch.", identificador);
     }
+
     sem_post(&mutex_cpu_list);
 
-    log_debug(logger, "CPU DISPATCH registrada: %s (fd=%d)", identificador, socket);
+    log_debug(logger, "CPU  registrada: %s (fd=%d)", identificador, socket);
 
     //hay una nueva CPU, levanto el corrto plazoo
     sem_post(&sem_corto_plazo);
-
-    //atiendo las respuestas del core
-    atender_respuesta_cpu(cpu);
-
     free(identificador);
+
+    // Bucle para escuchar indefinidamente a esta CPU
+    while (1) {
+        bool sigue_conectado = atender_respuesta_cpu(cpu);
+        if (!sigue_conectado) {
+            break; 
+        }
+    }
+
 }
 
 void* administrar_cpus_interrupt(void* arg) {
@@ -78,13 +91,19 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
     int32_t socket = *socket_ptr;
     free(socket_ptr);
 
-    char* identificador = recibir_handshake(socket);
-    if (identificador == NULL) {
-        log_error(logger, "Handshake INTERRUPT fallido.");
+    t_paquete* paquete = recibir_paquete(socket);
+    if (paquete == NULL || paquete->codigo_operacion == HANDSHAKE_CORE_INTERRUPCION) {
+        log_error(logger, "Handshake INTERRUPT fallido o OP_CODE incorrecto.");
+        if (paquete) destruir_paquete(paquete);
         liberar_conexion(socket);
         return;
     }
-    enviar_handshake(socket, "PLANIFICADOR");
+
+    int32_t len = buffer_read_int32(paquete->buffer);
+    char* identificador = buffer_read_string(paquete->buffer, &len);
+    destruir_paquete(paquete);
+
+    log_info(logger, "## Módulo: Core %s (Canal Interrupt)", identificador);
 
     sem_wait(&mutex_cpu_list);
     t_cpu* cpu = buscar_cpu_por_id(identificador);
@@ -99,16 +118,16 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
     free(identificador);
 }
 
-void atender_respuesta_cpu(t_cpu* cpu) {
+bool atender_respuesta_cpu(t_cpu* cpu) {
     t_paquete* paquete = recibir_paquete(cpu->socket_dispatch);
 
-    if (paquete == NULL || paquete->codigo_operacion == (uint8_t)-1) {
+    if (paquete == NULL || paquete->codigo_operacion == HANDSHAKE_CORE_INTERRUPCION) {
         log_warning(logger, "Core %s desconectado. Recuperando Job huérfano.", cpu->identificador);
 
         int32_t jid_huerfano = cpu->jid_ejecutando;
         if (jid_huerfano != -1) {
             sem_wait(&mutex_exec);
-            t_job* job = remover_job_de_exec(jid_huerfano);
+            t_pcb* job = remover_job_de_exec(jid_huerfano);
             sem_post(&mutex_exec);
 
             if (job != NULL) {
@@ -128,7 +147,7 @@ void atender_respuesta_cpu(t_cpu* cpu) {
         sem_post(&sem_corto_plazo);
 
         if (paquete) destruir_paquete(paquete);
-        return;
+        return false;
     }
 
     switch (paquete->codigo_operacion) {
@@ -139,7 +158,7 @@ void atender_respuesta_cpu(t_cpu* cpu) {
             buffer_read(paquete->buffer, ctx, sizeof(t_contexto));
 
             sem_wait(&mutex_exec);
-            t_job* job = remover_job_de_exec(jid);
+            t_pcb* job = remover_job_de_exec(jid);
             sem_post(&mutex_exec);
 
             if (job != NULL) {
@@ -171,7 +190,7 @@ void atender_respuesta_cpu(t_cpu* cpu) {
             log_info(logger, "## (%d) - Solicitó syscall: %s", jid, nombre);
 
             sem_wait(&mutex_exec);
-            t_job* job = buscar_job_en_exec(jid);
+            t_pcb* job = buscar_job_en_exec(jid);
             sem_post(&mutex_exec);
 
             if (job == NULL) {
@@ -180,13 +199,14 @@ void atender_respuesta_cpu(t_cpu* cpu) {
                 break;
             }
 
-            job->estadisticas->cantidad_syscalls_solicitadas++;
+            job->estadisticas->cantidad_syscalls++;
 
             if (string_equals_ignore_case(nombre, "INIT_JOB")) {
+                
                 int32_t path_len = buffer_read_int32(paquete->buffer);
                 char* path = buffer_read_string(paquete->buffer, &path_len);
 
-                t_job* nuevo = crear_proceso(path);
+                t_pcb* nuevo = crear_proceso(path);
                 enviar_crear_job_a_placa(nuevo->JID, path);
                 pasar_a_new(nuevo);
 
@@ -246,15 +266,15 @@ void atender_respuesta_cpu(t_cpu* cpu) {
             break;
         }
 
-        case COOP_PAGE_FAULT: {
+        case ACTUALIZAR_CONTEXTO: {
             int32_t jid = buffer_read_int32(paquete->buffer);
 
             sem_wait(&mutex_exec);
-            t_job* job = remover_job_de_exec(jid);
+            t_pcb* job = remover_job_de_exec(jid);
             sem_post(&mutex_exec);
 
             if (job != NULL) {
-                job->estadisticas->cantidad_page_faults_generados++;
+                job->estadisticas->cantidad_page_faults++;
 
                 cpu->ocupada = false;
                 cpu->jid_ejecutando = -1;
@@ -283,4 +303,5 @@ void atender_respuesta_cpu(t_cpu* cpu) {
     }
 
     destruir_paquete(paquete);
+    return true;
 }

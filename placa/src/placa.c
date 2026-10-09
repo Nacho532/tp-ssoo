@@ -30,7 +30,7 @@ int main(int argc, char* argv[]) {
     char* path_config = argv[1];
 
     iniciar_logger_config(path_config);
-    void inicializar_estructuras_placa(void);
+    inicializar_estructuras_placa();
     log_info(logger, "Iniciando modulo Placa...");
 
     char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");

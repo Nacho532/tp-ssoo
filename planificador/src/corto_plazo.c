@@ -17,8 +17,9 @@ void* corto_plazo(void* arg) {
 }
 
 void despachar_job(t_cpu* cpu) {
+    
     sem_wait(&mutex_ready);
-    t_job* job = list_remove(cola_ready, 0);
+    t_pcb* job = list_remove(cola_ready, 0);
     sem_post(&mutex_ready);
 
     pasar_a_exec(job);
@@ -28,11 +29,6 @@ void despachar_job(t_cpu* cpu) {
     job->cpu_id = strdup(cpu->identificador);
 
     enviar_dispatch(cpu, job);
-
-    //hilo que atiende la respuesta del core 
-    pthread_t atender_cpu;
-    pthread_create(&atender_cpu, NULL, (void*)atender_respuesta_cpu, cpu);
-    pthread_detach(atender_cpu);
 
     //si el algoritmo es RR, lanzo el hilo del quantum
     char* algoritmo = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
@@ -89,7 +85,7 @@ void planificar_rr_corto_plazo(void) {
 
 void* controlar_quantum(void* arg) {
     t_args_quantum* args = (t_args_quantum*)arg;
-    t_job* job = args->job;
+    t_pcb* job = args->job;
     t_cpu* cpu = args->cpu;
     int32_t quantum_ms = args->quantum_ms;
     free(args);
@@ -125,7 +121,7 @@ void planificar_hrrn_corto_plazo(void) {
         // Ordenar READY por prioridad HRRN descendente
         sem_wait(&mutex_ready);
         list_sort(cola_ready, hrrn_mayor_prioridad);
-        t_job* elegido = list_get(cola_ready, 0);
+        t_pcb* elegido = list_get(cola_ready, 0);
         sem_post(&mutex_ready);
 
         double prioridad = calcular_hrrn(elegido);
@@ -134,7 +130,7 @@ void planificar_hrrn_corto_plazo(void) {
     }
 }
 
-double calcular_hrrn(t_job* job) {
+double calcular_hrrn(t_pcb* job) {
     if (job->rafaga_estimada <= 0) return 0.0;
 
     struct timespec ahora;
@@ -147,10 +143,10 @@ double calcular_hrrn(t_job* job) {
 }
 
 bool hrrn_mayor_prioridad(void* a, void* b) {
-    return calcular_hrrn((t_job*)a) >= calcular_hrrn((t_job*)b);
+    return calcular_hrrn((t_pcb*)a) >= calcular_hrrn((t_pcb*)b);
 }
 
-void actualizar_rafaga_estimada(t_job* job, uint64_t rafaga_real) {
+void actualizar_rafaga_estimada(t_pcb* job, uint64_t rafaga_real) {
     double alfa = config_get_double_value(config, "HRRN_ALFA");
     job->rafaga_estimada = alfa * (double)rafaga_real + (1.0 - alfa) * job->rafaga_estimada;
 }

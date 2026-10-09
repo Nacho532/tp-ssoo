@@ -45,6 +45,7 @@ int main(int argc, char* argv[]) {
     pthread_create(&hilo_interrupciones, NULL, escuchar_interrupciones, &socket_interrupcion);
     pthread_detach(hilo_interrupciones);
 
+    /*
     // 4. Validar Serialización / Handshake (Prueba de Checkpoint 1)
     if (!probar_comunicacion_planificador(socket_planificador)) {
         log_warning(logger, "Fallo el test de envío/recepción con Planificador");
@@ -55,9 +56,12 @@ int main(int argc, char* argv[]) {
     }
 
     log_info(logger, "Checkpoint 1 completado exitosamente para Core %s. Manteniendo proceso activo...", identificador);
+    */
 
     // Mantener el proceso vivo para que el evaluador verifique los sockets abiertos
+
     while (1) {
+        log_info(logger, "ESPERANDO DISPATCH");
         t_paquete* paquete_planificador = recibir_paquete(socket_planificador);
         if (paquete_planificador == NULL) {
             log_error(logger, "El Planificador se desconecto. Finalizando Core");
@@ -81,7 +85,7 @@ int main(int argc, char* argv[]) {
         t_motivo_devolucion motivo = SIN_MOTIVO;
 
         while (en_ejecucion) {
-
+        log_info(logger, "EJECUTANDO en Core %s", identificador);
             char* instruccion_txt = fetch(socket_placa, jid_actual, registros->PC);
 
             t_instruccion instruccion = decode(instruccion_txt);
@@ -103,7 +107,22 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        enviar_devolucion_contexto(socket_planificador, jid_actual, registros, motivo);
+        if (motivo == FIN_JOB) {
+            log_info(logger, "Avisando al Planificador el EXIT del JID %d", jid_actual);
+            
+            uint32_t exit = string_length("EXIT") + 1;
+            t_buffer* buffer_syscall = buffer_create(sizeof(int32_t) + sizeof(uint32_t) + exit);
+            
+            buffer_add_int32(buffer_syscall, jid_actual);
+            buffer_add_int32(buffer_syscall, exit);
+            buffer_add(buffer_syscall, "EXIT", exit);
+            t_paquete* paquete_syscall = crear_paquete(COOP_SYSCALL, buffer_syscall);
+            enviar_paquete(paquete_syscall, socket_planificador);
+        } else {
+            // Para interrupciones o fin de quantum
+            enviar_devolucion_contexto(socket_planificador, jid_actual, registros, motivo);
+        }
+        
         free(registros);
     }
 
@@ -147,6 +166,9 @@ t_instruccion decode(char* instruccion_cruda) {
         instruccion.parametro2 = strdup(partes[2]);
     } else if (strcmp(partes[0], "EXIT") == 0) {
         instruccion.operacion = OP_EXIT;
+    } else if (strcmp(partes[0], "INIT_JOB") == 0) {
+        instruccion.operacion = OP_INIT_JOB;
+        instruccion.parametro1 = strdup(partes[1]);
     } else {
         instruccion.operacion = OP_POR_IMPLEMENTAR;
     }
@@ -200,6 +222,36 @@ t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, 
             log_info(logger, "## JID: %d - Ejecutando: EXIT", jid);
             resultado.sigue_ejecutando = false;
             resultado.motivo = FIN_JOB;
+            break;
+        }
+         case OP_INIT_JOB: {
+            log_info(logger, "## JID: %d - Ejecutando: INIT_JOB - %s", jid, instruccion->parametro1);
+            
+            uint32_t largo_syscall = string_length("INIT_JOB") + 1;
+            uint32_t largo_parametro = string_length(instruccion->parametro1) + 1;
+            uint32_t size_total = sizeof(int32_t) + sizeof(uint32_t) + largo_syscall + sizeof(uint32_t) + largo_parametro;
+            t_buffer* buffer_syscall = buffer_create(size_total);
+            buffer_add_int32(buffer_syscall, jid);
+
+            buffer_add_int32(buffer_syscall, largo_syscall);
+            buffer_add(buffer_syscall, "INIT_JOB", largo_syscall);
+            
+            buffer_add_int32(buffer_syscall, largo_parametro);
+            buffer_add(buffer_syscall, instruccion->parametro1, largo_parametro);
+
+            
+            t_paquete* paquete_syscall = crear_paquete(COOP_SYSCALL, buffer_syscall);
+            enviar_paquete(paquete_syscall, socket_planificador);
+            
+            t_paquete* paquete_respuesta = recibir_paquete(socket_planificador);
+            if (paquete_respuesta != NULL) {
+                destruir_paquete(paquete_respuesta);
+            } else {
+                log_error(logger, "Fallo al recibir confirmación de INIT_JOB del Planificador");
+                resultado.sigue_ejecutando = false;
+                break;
+            }
+            resultado.sigue_ejecutando = true;
             break;
         }
 
