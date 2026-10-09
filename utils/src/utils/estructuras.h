@@ -7,9 +7,54 @@
 #include <commons/string.h>
 #include "buffer.h"
 #include <semaphore.h>
+#include <commons/collections/list.h>
+
+
+typedef struct {
+    uint32_t PC;
+    uint32_t P0, P1, P2, P3, P4, P5;
+    uint32_t AX, BX, CX, DX;
+    uint32_t E1, E2, E3;
+} t_registros;
+
+t_buffer* empaquetar_registros(t_registros* regs);
+
+t_registros* desempaquetar_registros(t_buffer* buffer);
+
+
+
+typedef enum {
+    SIN_MOTIVO,
+    PAGE_FAULT,
+    INTERRUPCION,
+    SYSCALL_BLOQUEANTE,
+    FIN_QUANTUM,
+    FIN_JOB
+} t_motivo_devolucion;
 
 //ESTRUCTURAS PLANIFICADOR
-//El contexto lo dejo aca porque por ejempllo la CPU tiene que saber conocer como es el struct del contexto.
+
+
+typedef enum{
+    NEW,
+    READY,
+    EXEC,
+    BLOCKED,
+    EXIT
+}STATE;
+
+
+typedef struct{
+    uint64_t tiempo_total;
+    uint64_t tiempo_en_ready;
+    uint64_t tiempo_en_new;
+    uint32_t memoria_dinamica_maxima;
+    uint32_t memoria_dinamica_actual;
+    uint32_t cantidad_syscalls;
+    uint32_t cantidad_page_faults;
+    uint32_t cantidad_transiciones;
+
+}t_estadisticas;
 
 typedef struct{
     uint32_t pc;
@@ -30,5 +75,19 @@ typedef struct{
     uint32_t e2;
     uint32_t e3;
 }t_contexto;
+
+typedef struct{
+    int JID;
+    char* path;
+    t_contexto contexto;
+    t_estadisticas estadisticas;
+    STATE estado;
+}t_job;
+
+extern t_list * colaNew;
+extern sem_t semaforo_elementos_new;
+
+t_buffer* empaquetar_contexto(t_contexto* contexto);
+t_contexto desempaquetar_contexto(t_buffer* buffer);
 
 #endif
