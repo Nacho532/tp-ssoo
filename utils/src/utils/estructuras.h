@@ -21,7 +21,17 @@ t_buffer* empaquetar_registros(t_registros* regs);
 
 t_registros* desempaquetar_registros(t_buffer* buffer);
 
-
+typedef enum {
+    SC_INIT_JOB,
+    SC_ALLOC,
+    SC_FREE,
+    SC_LOAD_BATCH,
+    SC_LABEL,
+    SC_REPORT,
+    SC_SAVE_CHECKPOINT,
+    SC_LOAD_CHECKPOINT,
+    SC_DELETE_CHECKPOINT
+} t_syscall;
 
 typedef enum {
     SIN_MOTIVO,

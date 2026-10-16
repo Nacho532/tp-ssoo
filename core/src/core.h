@@ -4,13 +4,18 @@
 #include "core_global.h"
 #include "core_to_planificador.h"
 #include "core_to_placa.h"
+#include "mmu.h"
 #include <utils/conexion.h>
+#include <utils/paquete.h>
+#include <utils/buffer.h>
+#include <utils/estructuras.h>
+#include <commons/string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <pthread.h>
-#include <utils/paquete.h>
-#include <utils/estructuras.h>
+
 
 
 
@@ -33,7 +38,6 @@ typedef enum {
     OP_LOAD_CHECKPOINT,
     OP_DELETE_CHECKPOINT,
     OP_EXIT,
-    OP_POR_IMPLEMENTAR,// BORRAR CUANDO IMPLEMENTEMOS TODO ESTO
     OP_DESCONOCIDA
 } t_codigo_instruccion;
 
@@ -50,24 +54,27 @@ typedef struct {
 typedef struct {
     bool sigue_ejecutando;
     bool modifico_pc;
+    bool cede_paginas; 
     t_motivo_devolucion motivo;
+    t_buffer* datos_extra;  
 } t_resultado_execute;
 
 
 
 t_instruccion decode(char* instruccion_cruda);
 
+t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, int jid);
+
+void liberar_instruccion(t_instruccion* instruccion);
+
+
 uint32_t get_registro(t_registros* regs, char* nombre);
 
 void set_registro(t_registros* regs, char* nombre, uint32_t valor);
 
-t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, int jid);
-
-
 uint32_t resolver_valor(t_registros* registros, char* parametro);
 
-bool hay_interrupcion(int jid_actual);
 
-void liberar_instruccion(t_instruccion* instruccion);
+bool hay_interrupcion(int jid_actual);
 
 #endif /* CORE_H_ */

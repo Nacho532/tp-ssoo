@@ -3,28 +3,45 @@
 pthread_mutex_t mutex_interrupciones = PTHREAD_MUTEX_INITIALIZER;
 int jid_interrumpido = -1;
 
-int main(int argc, char* argv[]) {
-    // 1. Validar parámetros de entrada: [Archivo Config] [Identificador]
+static t_resultado_execute resultado_continuar(void) {
+    t_resultado_execute r = { .sigue_ejecutando = true, .modifico_pc = false, .cede_paginas = false,
+                              .motivo = SIN_MOTIVO, .datos_extra = NULL };
+    return r;
+}
+ 
+static t_resultado_execute resultado_devolver(t_motivo_devolucion motivo, t_buffer* datos_extra) {
+    t_resultado_execute r = resultado_continuar();
+    r.sigue_ejecutando = false;
+    r.motivo = motivo;
+    r.datos_extra = datos_extra;
+    return r;
+}
+ 
+static t_resultado_execute resultado_page_fault(uint32_t pagina) {
+    return resultado_devolver(PAGE_FAULT, armar_page_fault(pagina));
+}
+
+
+
+int main(int argc, char* argv[]) {    
     if (argc < 3) {
-        printf("Uso: ./bin/core [Archivo Config] [Identificador]\n");
+        printf("PARAMETROS INSUFICIENTES\n");
         return EXIT_FAILURE;
     }
-
     char* path_config = argv[1];
     char* identificador = argv[2];
 
-    // 2. Inicializar Logger y Configuración
     iniciar_logger_config(path_config, identificador);
     log_info(logger, "Iniciando Core con ID: %s", identificador);
 
-    // 3. Conectar a Planificador por los canales y Placa
+
     socket_planificador = conectar_con_planificador();
     if (socket_planificador == -1) {
         log_error(logger, "No se pudo conectar al Planificador. Abortando...");
         finalizar_core();
         return EXIT_FAILURE;
     }
-    ///esto es para que manden las interrupciones aca asi las lee el hilo encargado de eso
+
     int socket_interrupcion = conectar_con_planificador_interrupciones();
     if (socket_interrupcion == -1) {
         log_error(logger, "No se pudo abrir el canal de interrupciones");
@@ -32,6 +49,7 @@ int main(int argc, char* argv[]) {
         finalizar_core();
         return EXIT_FAILURE;
     }
+
     socket_placa = conectar_con_placa();
     if (socket_placa == -1) {
         log_error(logger, "No se pudo conectar a la Placa. Abortando...");
@@ -41,32 +59,26 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    tam_pagina = placa_pedir_tam_pagina(socket_placa);
+    if (tam_pagina == 0) {
+        log_error(logger, "No se pudo obtener el tamaño de página de la Placa. Abortando...");
+        liberar_conexion(socket_planificador);
+        liberar_conexion(socket_interrupcion);
+        liberar_conexion(socket_placa);
+        finalizar_core();
+        return EXIT_FAILURE;
+    }
+
     pthread_t hilo_interrupciones;
     pthread_create(&hilo_interrupciones, NULL, escuchar_interrupciones, &socket_interrupcion);
     pthread_detach(hilo_interrupciones);
 
-    /*
-    // 4. Validar Serialización / Handshake (Prueba de Checkpoint 1)
-    if (!probar_comunicacion_planificador(socket_planificador)) {
-        log_warning(logger, "Fallo el test de envío/recepción con Planificador");
-    }
+    bool placa_caida = false;
 
-    if (!probar_comunicacion_placa(socket_placa)) {
-        log_warning(logger, "Fallo el test de envío/recepción con Placa");
-    }
-
-    log_info(logger, "Checkpoint 1 completado exitosamente para Core %s. Manteniendo proceso activo...", identificador);
-    */
-
-    // Mantener el proceso vivo para que el evaluador verifique los sockets abiertos
-
-    while (1) {
-        log_info(logger, "ESPERANDO DISPATCH");
+    while (!placa_caida) {
         t_paquete* paquete_planificador = recibir_paquete(socket_planificador);
         if (paquete_planificador == NULL) {
             log_error(logger, "El Planificador se desconecto. Finalizando Core");
-            if (paquete_planificador != NULL)
-                destruir_paquete(paquete_planificador);
             break;
         }
         if (paquete_planificador->codigo_operacion != DISPATCH) {
@@ -79,54 +91,60 @@ int main(int argc, char* argv[]) {
         t_registros* registros = desempaquetar_registros(paquete_planificador->buffer);
         destruir_paquete(paquete_planificador);
         
+        pthread_mutex_lock(&mutex_interrupciones);     
+        jid_interrumpido = -1;                          
+        pthread_mutex_unlock(&mutex_interrupciones);
+        
         log_info(logger, "## JID: %d - Comienza ejecución", jid_actual);
 
+        t_resultado_execute resultado = resultado_continuar();
         bool en_ejecucion = true;
-        t_motivo_devolucion motivo = SIN_MOTIVO;
 
-        while (en_ejecucion) {
-        log_info(logger, "EJECUTANDO en Core %s", identificador);
+
+        while (en_ejecucion) { 
+            //FETCH
             char* instruccion_txt = fetch(socket_placa, jid_actual, registros->PC);
-
+            if (instruccion_txt == NULL) {
+                placa_caida = true;
+                break;
+            }
+            string_trim_right(&instruccion_txt);
+            
+            //DECODE
             t_instruccion instruccion = decode(instruccion_txt);
             free(instruccion_txt);
-
-            t_resultado_execute resultado = execute(&instruccion, registros, jid_actual);
-            en_ejecucion = resultado.sigue_ejecutando;
-            motivo = resultado.motivo;
+            
+            //EXECUTE
+            resultado = execute(&instruccion, registros, jid_actual);
             liberar_instruccion(&instruccion);  
-
-            if (en_ejecucion && !resultado.modifico_pc) {
+    
+            if (resultado.cede_paginas)
+                mmu_ceder_paginas_al_planificador();
+            else
+                mmu_liberar_paginas(jid_actual);
+            if (!resultado.modifico_pc && resultado.motivo != PAGE_FAULT)
                 registros->PC++;
-            }
 
+            en_ejecucion = resultado.sigue_ejecutando;
+
+            // CHECK INTERRUPT
             if (en_ejecucion && hay_interrupcion(jid_actual)) {
-                log_info(logger, "## Interrupcion recibida");
-                motivo = INTERRUPCION;
+                log_info(logger, "## Interrupción recibida");
+                resultado.motivo = INTERRUPCION;
                 en_ejecucion = false;
             }
         }
-
-        if (motivo == FIN_JOB) {
-            log_info(logger, "Avisando al Planificador el EXIT del JID %d", jid_actual);
-            
-            uint32_t exit = string_length("EXIT") + 1;
-            t_buffer* buffer_syscall = buffer_create(sizeof(int32_t) + sizeof(uint32_t) + exit);
-            
-            buffer_add_int32(buffer_syscall, jid_actual);
-            buffer_add_int32(buffer_syscall, exit);
-            buffer_add(buffer_syscall, "EXIT", exit);
-            t_paquete* paquete_syscall = crear_paquete(COOP_SYSCALL, buffer_syscall);
-            enviar_paquete(paquete_syscall, socket_planificador);
-        } else {
-            // Para interrupciones o fin de quantum
-            enviar_devolucion_contexto(socket_planificador, jid_actual, registros, motivo);
-        }
         
+        if (placa_caida) {
+            log_error(logger, "Se perdió la conexión con la Placa. Finalizando Core");
+            free(registros);
+            break;
+        }
+            
+        enviar_devolucion_contexto(socket_planificador, jid_actual, registros, resultado.motivo, resultado.datos_extra);
         free(registros);
     }
 
-    pthread_mutex_destroy(&mutex_interrupciones);
     liberar_conexion(socket_planificador);
     liberar_conexion(socket_interrupcion);
     liberar_conexion(socket_placa);
@@ -135,6 +153,8 @@ int main(int argc, char* argv[]) {
 
 }
 
+
+/* =============================== DECODE ============================================================================================= */
 t_instruccion decode(char* instruccion_cruda) {
     t_instruccion instruccion;
     instruccion.parametro1 = NULL;
@@ -143,9 +163,11 @@ t_instruccion decode(char* instruccion_cruda) {
     instruccion.parametro4 = NULL;
     instruccion.operacion = OP_DESCONOCIDA;
 
-    string_trim_right(&instruccion_cruda);
     char** partes = string_split(instruccion_cruda, " ");
-
+     if (partes[0] == NULL) {
+        string_array_destroy(partes);
+        return instruccion;
+    }
     if (strcmp(partes[0], "NOOP") == 0) {
         instruccion.operacion = OP_NOOP;
     } else if (strcmp(partes[0], "SET") == 0) {
@@ -164,29 +186,220 @@ t_instruccion decode(char* instruccion_cruda) {
         instruccion.operacion = OP_JNZ;
         instruccion.parametro1 = strdup(partes[1]);
         instruccion.parametro2 = strdup(partes[2]);
-    } else if (strcmp(partes[0], "EXIT") == 0) {
-        instruccion.operacion = OP_EXIT;
-    } else if (strcmp(partes[0], "INIT_JOB") == 0) {
+    } else if (strcmp(partes[0], "FORWARD") == 0) {          
+        instruccion.operacion = OP_FORWARD;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+        instruccion.parametro3 = strdup(partes[3]);
+        instruccion.parametro4 = strdup(partes[4]);
+    } else if (strcmp(partes[0], "BACKWARD") == 0) {         
+        instruccion.operacion = OP_BACKWARD;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+        instruccion.parametro3 = strdup(partes[3]);
+        instruccion.parametro4 = strdup(partes[4]);
+    } else if (strcmp(partes[0], "UPDATE") == 0) {           
+        instruccion.operacion = OP_UPDATE;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+        instruccion.parametro3 = strdup(partes[3]);
+    } else if (strcmp(partes[0], "INIT_JOB") == 0) {         
         instruccion.operacion = OP_INIT_JOB;
         instruccion.parametro1 = strdup(partes[1]);
-    } else {
-        instruccion.operacion = OP_POR_IMPLEMENTAR;
+    } else if (strcmp(partes[0], "ALLOC") == 0) {            
+        instruccion.operacion = OP_ALLOC;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+    } else if (strcmp(partes[0], "FREE") == 0) {             
+        instruccion.operacion = OP_FREE;
+        instruccion.parametro1 = strdup(partes[1]);
+    } else if (strcmp(partes[0], "LOAD_BATCH") == 0) {       
+        instruccion.operacion = OP_LOAD_BATCH;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+        instruccion.parametro3 = strdup(partes[3]);
+    } else if (strcmp(partes[0], "LABEL") == 0) {            
+        instruccion.operacion = OP_LABEL;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+    } else if (strcmp(partes[0], "REPORT") == 0) {           
+        instruccion.operacion = OP_REPORT;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+    } else if (strcmp(partes[0], "SAVE_CHECKPOINT") == 0) {  
+        instruccion.operacion = OP_SAVE_CHECKPOINT;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+        instruccion.parametro3 = strdup(partes[3]);
+    } else if (strcmp(partes[0], "LOAD_CHECKPOINT") == 0) {  
+        instruccion.operacion = OP_LOAD_CHECKPOINT;
+        instruccion.parametro1 = strdup(partes[1]);
+        instruccion.parametro2 = strdup(partes[2]);
+        instruccion.parametro3 = strdup(partes[3]);
+    } else if (strcmp(partes[0], "DELETE_CHECKPOINT") == 0) {
+        instruccion.operacion = OP_DELETE_CHECKPOINT;
+        instruccion.parametro1 = strdup(partes[1]);
+    } else if (strcmp(partes[0], "EXIT") == 0) {
+        instruccion.operacion = OP_EXIT;
     }
+    
 
     string_array_destroy(partes);
     return instruccion;
 }
+static const char* nombre_instruccion(t_codigo_instruccion codigo) {
+    switch (codigo) {
+        case OP_NOOP:              return "NOOP";
+        case OP_SET:               return "SET";
+        case OP_SUM:               return "SUM";
+        case OP_SUB:               return "SUB";
+        case OP_JNZ:               return "JNZ";
+        case OP_FORWARD:           return "FORWARD";
+        case OP_BACKWARD:          return "BACKWARD";
+        case OP_UPDATE:            return "UPDATE";
+        case OP_INIT_JOB:          return "INIT_JOB";
+        case OP_ALLOC:             return "ALLOC";
+        case OP_FREE:              return "FREE";
+        case OP_LOAD_BATCH:        return "LOAD_BATCH";
+        case OP_LABEL:             return "LABEL";
+        case OP_REPORT:            return "REPORT";
+        case OP_SAVE_CHECKPOINT:   return "SAVE_CHECKPOINT";
+        case OP_LOAD_CHECKPOINT:   return "LOAD_CHECKPOINT";
+        case OP_DELETE_CHECKPOINT: return "DELETE_CHECKPOINT";
+        case OP_EXIT:              return "EXIT";
+        default:                   return "DESCONOCIDA";
+    }
+}
+static bool traducir_operandos(int jid, t_registros* registros, t_instruccion* instruccion,
+                               t_list* segmentos[3], uint32_t* pagina_fault) {
+    char* parametros[3] = { instruccion->parametro1, instruccion->parametro2, instruccion->parametro3 };
+    for (int i = 0; i < 3; i++) {
+        uint32_t dir_logica = get_registro(registros, parametros[i]);
+        if (!mmu_traducir(jid, dir_logica, sizeof(uint32_t), segmentos[i], pagina_fault))
+            return false;
+    }
+    return true;
+}
+static void destruir_operandos(t_list* segmentos[3]) {
+    for (int i = 0; i < 3; i++)
+        mmu_destruir_segmentos(segmentos[i]);
+}
 
+/* =============================== Instrucciones de entrenamiento ====================================================================== */
+// FORWARD:  acum = acum + E1*E2 ; E3 = acum
+// BACKWARD: acum = acum - E1*E2 ; E3 = acum
+
+static t_resultado_execute ejecutar_forward_backward(t_instruccion* instruccion, t_registros* registros, int jid) {
+    t_list* segmentos[3] = { list_create(), list_create(), list_create() };
+    uint32_t pagina_fault;
+
+    if (!traducir_operandos(jid, registros, instruccion, segmentos, &pagina_fault)) {
+        destruir_operandos(segmentos);
+        return resultado_page_fault(pagina_fault);
+    }
+
+    mmu_leer(jid, segmentos[0], &registros->E1);
+    mmu_leer(jid, segmentos[1], &registros->E2);
+
+    uint32_t acumulador = get_registro(registros, instruccion->parametro4);
+    uint32_t producto = registros->E1 * registros->E2;
+    acumulador = (instruccion->operacion == OP_FORWARD) ? acumulador + producto : acumulador - producto;
+    set_registro(registros, instruccion->parametro4, acumulador);
+
+    registros->E3 = acumulador;
+    mmu_escribir(jid, segmentos[2], &registros->E3);
+
+    destruir_operandos(segmentos);
+    return resultado_continuar();
+}
+// UPDATE: E2 = (E2 + E1) / 2 ; E3 = E3 - E2
+static t_resultado_execute ejecutar_update(t_instruccion* instruccion, t_registros* registros, int jid) {
+    t_list* segmentos[3] = { list_create(), list_create(), list_create() };
+    uint32_t pagina_fault;
+
+    if (!traducir_operandos(jid, registros, instruccion, segmentos, &pagina_fault)) {
+        destruir_operandos(segmentos);
+        return resultado_page_fault(pagina_fault);
+    }
+
+    mmu_leer(jid, segmentos[0], &registros->E1);
+    mmu_leer(jid, segmentos[1], &registros->E2);
+    mmu_leer(jid, segmentos[2], &registros->E3);
+
+    registros->E2 = (registros->E2 + registros->E1) / 2;
+    registros->E3 = registros->E3 - registros->E2;
+
+    mmu_escribir(jid, segmentos[1], &registros->E2);
+    mmu_escribir(jid, segmentos[2], &registros->E3);
+
+    destruir_operandos(segmentos);
+    return resultado_continuar();
+}
+
+/* =============================== SYSCALL ============================================================================================= */
+static t_resultado_execute syscall_init_job(t_instruccion* instruccion, int jid) {
+    if (!planificador_syscall_init_job(socket_planificador, jid, instruccion->parametro1))
+        return resultado_devolver(FIN_JOB, NULL);
+    return resultado_continuar();
+}
+
+static t_resultado_execute syscall_alloc(t_instruccion* instruccion, t_registros* registros, int jid) {
+    uint32_t tamanio = resolver_valor(registros, instruccion->parametro2);
+    uint32_t dir_logica;
+    if (!planificador_syscall_alloc(socket_planificador, jid, tamanio, &dir_logica))
+        return resultado_devolver(FIN_JOB, NULL);
+    set_registro(registros, instruccion->parametro1, dir_logica);
+    return resultado_continuar();
+}
+
+static t_resultado_execute syscall_free(t_instruccion* instruccion, t_registros* registros, int jid) {
+    uint32_t dir_logica = get_registro(registros, instruccion->parametro1);
+    if (!planificador_syscall_free(socket_planificador, jid, dir_logica))
+        return resultado_devolver(FIN_JOB, NULL);
+    return resultado_continuar();
+}
+static t_resultado_execute syscall_memoria(int jid, t_registros* registros, t_syscall codigo,
+                                           char* nombre, char* registro_dir, char* registro_tamanio) {
+    uint32_t dir_logica = get_registro(registros, registro_dir);
+    uint32_t tamanio = get_registro(registros, registro_tamanio);
+    t_list* segmentos = list_create();
+    uint32_t pagina_fault;
+    t_resultado_execute resultado;
+
+    if (!mmu_traducir(jid, dir_logica, tamanio, segmentos, &pagina_fault)) {
+        resultado = resultado_page_fault(pagina_fault);
+    } else {
+        resultado = resultado_devolver(SYSCALL_BLOQUEANTE,
+                                       armar_syscall_memoria(codigo, nombre, tamanio, segmentos));
+        resultado.cede_paginas = true;
+    }
+
+    mmu_destruir_segmentos(segmentos);
+    return resultado;
+}
+
+static void log_ejecucion(int jid, t_instruccion* instruccion) {
+    char* parametros[] = { instruccion->parametro1, instruccion->parametro2,
+                           instruccion->parametro3, instruccion->parametro4 };
+    char* texto = string_new();
+    for (int i = 0; i < 4 && parametros[i] != NULL; i++) {
+        if (i > 0) string_append(&texto, " ");
+        string_append(&texto, parametros[i]);
+    }
+    log_info(logger, "## JID: %d - Ejecutando: %s - %s", jid, nombre_instruccion(instruccion->operacion), texto);
+    free(texto);
+}
+
+/* =============================== EXECUTE ============================================================================================= */
 t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, int jid) {
-        t_resultado_execute resultado = { .sigue_ejecutando = true, .modifico_pc = false, .motivo = SIN_MOTIVO };
+    t_resultado_execute resultado = resultado_continuar();
+    log_ejecucion(jid, instruccion);
 
     switch (instruccion->operacion) {
         case OP_NOOP:
-            log_info(logger, "## JID: %d - Ejecutando: NOOP", jid);
             break;
 
         case OP_SET: {
-            log_info(logger, "## JID: %d - Ejecutando: SET - %s %s", jid, instruccion->parametro1, instruccion->parametro2);
             uint32_t valor = resolver_valor(registros, instruccion->parametro2);
             set_registro(registros, instruccion->parametro1, valor);
             if (strcmp(instruccion->parametro1, "PC") == 0) resultado.modifico_pc = true;
@@ -194,77 +407,79 @@ t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, 
         }
 
         case OP_SUM: {
-            log_info(logger, "## JID: %d - Ejecutando: SUM - %s %s", jid, instruccion->parametro1, instruccion->parametro2);
             uint32_t a = get_registro(registros, instruccion->parametro1);
             uint32_t b = resolver_valor(registros, instruccion->parametro2);
             set_registro(registros, instruccion->parametro1, a + b);
+            if (strcmp(instruccion->parametro1, "PC") == 0) resultado.modifico_pc = true;
             break;
         }
 
         case OP_SUB: {
-            log_info(logger, "## JID: %d - Ejecutando: SUB - %s %s", jid, instruccion->parametro1, instruccion->parametro2);
             uint32_t a = get_registro(registros, instruccion->parametro1);
             uint32_t b = resolver_valor(registros, instruccion->parametro2);
             set_registro(registros, instruccion->parametro1, a - b);
+            if (strcmp(instruccion->parametro1, "PC") == 0) resultado.modifico_pc = true;
             break;
         }
 
         case OP_JNZ: {
-            log_info(logger, "## JID: %d - Ejecutando: JNZ - %s %s", jid, instruccion->parametro1, instruccion->parametro2);
-            uint32_t valor = get_registro(registros, instruccion->parametro1);
-            if (valor != 0) {
+            if (get_registro(registros, instruccion->parametro1) != 0) {
                 registros->PC = atoi(instruccion->parametro2);
                 resultado.modifico_pc = true;
             }
             break;
         }
-        case OP_EXIT: {
-            log_info(logger, "## JID: %d - Ejecutando: EXIT", jid);
-            resultado.sigue_ejecutando = false;
-            resultado.motivo = FIN_JOB;
-            break;
-        }
-         case OP_INIT_JOB: {
-            log_info(logger, "## JID: %d - Ejecutando: INIT_JOB - %s", jid, instruccion->parametro1);
-            
-            uint32_t largo_syscall = string_length("INIT_JOB") + 1;
-            uint32_t largo_parametro = string_length(instruccion->parametro1) + 1;
-            uint32_t size_total = sizeof(int32_t) + sizeof(uint32_t) + largo_syscall + sizeof(uint32_t) + largo_parametro;
-            t_buffer* buffer_syscall = buffer_create(size_total);
-            buffer_add_int32(buffer_syscall, jid);
-
-            buffer_add_int32(buffer_syscall, largo_syscall);
-            buffer_add(buffer_syscall, "INIT_JOB", largo_syscall);
-            
-            buffer_add_int32(buffer_syscall, largo_parametro);
-            buffer_add(buffer_syscall, instruccion->parametro1, largo_parametro);
-
-            
-            t_paquete* paquete_syscall = crear_paquete(COOP_SYSCALL, buffer_syscall);
-            enviar_paquete(paquete_syscall, socket_planificador);
-            
-            t_paquete* paquete_respuesta = recibir_paquete(socket_planificador);
-            if (paquete_respuesta != NULL) {
-                destruir_paquete(paquete_respuesta);
-            } else {
-                log_error(logger, "Fallo al recibir confirmación de INIT_JOB del Planificador");
-                resultado.sigue_ejecutando = false;
-                break;
-            }
-            resultado.sigue_ejecutando = true;
-            break;
-        }
-
+        case OP_FORWARD:
+        
+        case OP_BACKWARD:
+            return ejecutar_forward_backward(instruccion, registros, jid);
+ 
+        case OP_UPDATE:
+            return ejecutar_update(instruccion, registros, jid);
+ 
+        case OP_INIT_JOB:
+            return syscall_init_job(instruccion, jid);
+ 
+        case OP_ALLOC:
+            return syscall_alloc(instruccion, registros, jid);
+ 
+        case OP_FREE:
+            return syscall_free(instruccion, registros, jid);
+        
+        case OP_LOAD_BATCH:         
+            return syscall_memoria(jid, registros, SC_LOAD_BATCH, instruccion->parametro1,
+                                   instruccion->parametro2, instruccion->parametro3);
+ 
+        case OP_LABEL:              
+            return syscall_memoria(jid, registros, SC_LABEL, NULL,
+                                   instruccion->parametro1, instruccion->parametro2);
+ 
+        case OP_REPORT:             
+            return syscall_memoria(jid, registros, SC_REPORT, NULL,
+                                   instruccion->parametro1, instruccion->parametro2);
+ 
+        case OP_SAVE_CHECKPOINT:    
+            return syscall_memoria(jid, registros, SC_SAVE_CHECKPOINT, instruccion->parametro1,
+                                   instruccion->parametro2, instruccion->parametro3);
+ 
+        case OP_LOAD_CHECKPOINT:    
+            return syscall_memoria(jid, registros, SC_LOAD_CHECKPOINT, instruccion->parametro1,
+                                   instruccion->parametro2, instruccion->parametro3);
+ 
+        case OP_DELETE_CHECKPOINT:  
+            return resultado_devolver(SYSCALL_BLOQUEANTE, armar_syscall_delete_checkpoint(instruccion->parametro1));
+ 
+        case OP_EXIT:
+            return resultado_devolver(FIN_JOB, NULL);
+ 
         default:
-            log_warning(logger, "## JID: %d - Instrucción todavía no implementada", jid);
-            resultado.sigue_ejecutando = false;
-            resultado.motivo = FIN_JOB;
-            break;
-    }
-
+            log_error(logger, "## JID: %d - Instrucción desconocida", jid);
+            return resultado_devolver(FIN_JOB, NULL);
+    } 
     return resultado;
 }
 
+/* =============================== Registros ============================================================================================= */
 uint32_t get_registro(t_registros* r, char* nombre) {
     if (!strcmp(nombre, "PC")) return r->PC;
     if (!strcmp(nombre, "AX")) return r->AX;
@@ -301,13 +516,23 @@ void set_registro(t_registros* r, char* nombre, uint32_t valor) {
     else if (!strcmp(nombre, "E3")) r->E3 = valor;
     else log_error(logger, "Registro desconocido: %s", nombre);
 }
+uint32_t resolver_valor(t_registros* registros, char* parametro) {
 
-void liberar_instruccion(t_instruccion* instruccion) {
-    free(instruccion->parametro1);
-    free(instruccion->parametro2);
-    free(instruccion->parametro3);
-    free(instruccion->parametro4);
+    if (strcmp(parametro, "PC") == 0 || strcmp(parametro, "AX") == 0 ||
+        strcmp(parametro, "BX") == 0 || strcmp(parametro, "CX") == 0 ||
+        strcmp(parametro, "DX") == 0 || strcmp(parametro, "P0") == 0 ||
+        strcmp(parametro, "P1") == 0 || strcmp(parametro, "P2") == 0 ||
+        strcmp(parametro, "P3") == 0 || strcmp(parametro, "P4") == 0 ||
+        strcmp(parametro, "P5") == 0 || strcmp(parametro, "E1") == 0 ||
+        strcmp(parametro, "E2") == 0 || strcmp(parametro, "E3") == 0) {
+        
+        return get_registro(registros, parametro);
+    }
+    return (uint32_t) atoi(parametro);
 }
+
+/* ============================= Interrupciones ==================================================================================================================== */
+
 void* escuchar_interrupciones(void* args) {
     int socket_interrupcion = *(int*)args;
     
@@ -342,17 +567,11 @@ bool hay_interrupcion(int jid_actual) {
     return hay;
 }
 
-uint32_t resolver_valor(t_registros* registros, char* parametro) {
 
-    if (strcmp(parametro, "PC") == 0 || strcmp(parametro, "AX") == 0 ||
-        strcmp(parametro, "BX") == 0 || strcmp(parametro, "CX") == 0 ||
-        strcmp(parametro, "DX") == 0 || strcmp(parametro, "P0") == 0 ||
-        strcmp(parametro, "P1") == 0 || strcmp(parametro, "P2") == 0 ||
-        strcmp(parametro, "P3") == 0 || strcmp(parametro, "P4") == 0 ||
-        strcmp(parametro, "P5") == 0 || strcmp(parametro, "E1") == 0 ||
-        strcmp(parametro, "E2") == 0 || strcmp(parametro, "E3") == 0) {
-        
-        return get_registro(registros, parametro);
-    }
-    return (uint32_t) atoi(parametro);
+
+void liberar_instruccion(t_instruccion* instruccion) {
+    free(instruccion->parametro1);
+    free(instruccion->parametro2);
+    free(instruccion->parametro3);
+    free(instruccion->parametro4);
 }
