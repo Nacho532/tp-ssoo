@@ -25,14 +25,58 @@ void atender_planificador(int socket_cliente) {
 
                 // Instancia la memoria de instrucciones para el nuevo Job
                 crear_memoria_instrucciones_job(jid, path);
+                if (!crear_job_memoria(jid)) {
+                    free(path);
+                    enviar_paquete(crear_paquete(ERROR, buffer_create(0)), socket_cliente);
+                    break;
+                }
                 free(path);
 
                 // Responde OK al Planificador
                 t_buffer* buf_respuesta = buffer_create(1);
-                t_paquete* paquete_respuesta = crear_paquete(OK, buf_respuesta);
+                t_paquete* paquete_respuesta = crear_paquete(CREAR_JOB, buf_respuesta);
                 enviar_paquete(paquete_respuesta, socket_cliente);
                 break;
             }
+            case CONSULTA_MEMORIA_PROCESO: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                int32_t tamanio = buffer_read_int32(paquete->buffer);
+                int32_t direccion = asignar_espacio_memoria(jid, tamanio);
+                t_buffer* respuesta = buffer_create(sizeof(int32_t));
+                buffer_add_int32(respuesta, direccion);
+                enviar_paquete(crear_paquete(CONSULTA_MEMORIA_PROCESO, respuesta), socket_cliente);
+                break;
+            }
+            case LEER_PAGINA_COMPLETA: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                int32_t pagina = buffer_read_int32(paquete->buffer);
+                bool ok = cargar_pagina_memoria(jid, pagina);
+                t_buffer* respuesta = buffer_create(sizeof(bool));
+                buffer_add_bool(respuesta, ok);
+                enviar_paquete(crear_paquete(LEER_PAGINA_COMPLETA, respuesta), socket_cliente);
+                break;
+            }
+            case ACTUALIZAR_PAGINA_COMPLETA: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                int32_t pagina = buffer_read_int32(paquete->buffer);
+                bool ok = cargar_pagina_memoria(jid, pagina);
+                t_buffer* respuesta = buffer_create(sizeof(bool));
+                buffer_add_bool(respuesta, ok);
+                enviar_paquete(crear_paquete(ACTUALIZAR_PAGINA_COMPLETA, respuesta), socket_cliente);
+                break;
+            }
+            case TERMINAR_JOB: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                bool ok = terminar_job_memoria(jid);
+                t_buffer* respuesta = buffer_create(sizeof(bool));
+                buffer_add_bool(respuesta, ok);
+                enviar_paquete(crear_paquete(TERMINAR_JOB, respuesta), socket_cliente);
+                break;
+            }
+            case ACTUALIZAR_CONTEXTO:
+                desbloquear_paginas_memoria(buffer_read_int32(paquete->buffer));
+                enviar_paquete(crear_paquete(OK, buffer_create(0)), socket_cliente);
+                break;
             default:
                 log_warning(logger, "Operación desconocida del Planificador con OP_CODE: %d", paquete->codigo_operacion);
                 break;
