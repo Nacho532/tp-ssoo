@@ -9,7 +9,7 @@ void atender_core(int socket_cliente, char* id_core) {
     int32_t id_length = (int32_t)strlen(id_core) + 1;
     buffer_add_int32(pedido_tamanio, id_length);
     buffer_add_string(pedido_tamanio, id_length, id_core);
-    enviar_paquete(crear_paquete(PLACA_OP_PEDIR_TAM_PAGINA, pedido_tamanio), socket_cliente);
+    enviar_paquete(crear_paquete(PEDIR_TAM_PAGINA, pedido_tamanio), socket_cliente);
 
     while (1) {
         t_paquete* paquete = recibir_paquete(socket_cliente);
@@ -22,7 +22,7 @@ void atender_core(int socket_cliente, char* id_core) {
 
         log_info(logger, "Paquete de prueba recibido del Core %s con OP_CODE: %s", id_core, op_code_to_string(paquete->codigo_operacion));
         
-        switch (paquete->codigo_operacion) {
+        switch ((int)paquete->codigo_operacion) {
             case CONSULTA_MEMORIA_PROCESO: {
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 uint32_t tamanio = (uint32_t)buffer_read_int32(paquete->buffer);
@@ -91,7 +91,7 @@ void atender_core(int socket_cliente, char* id_core) {
                 free(datos);
                 break;
             }
-            case PLACA_OP_DESLOCKEAR_PAGINAS: {
+            case DESLOCKEAR_PAGINAS: {
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 bool ok = desbloquear_paginas_memoria(jid);
                 enviar_paquete(crear_paquete(ok ? OK : ERROR, buffer_create(0)), socket_cliente);

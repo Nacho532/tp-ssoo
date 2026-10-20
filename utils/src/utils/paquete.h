@@ -42,6 +42,8 @@ typedef enum {
     COOP_EXIT,
     COOP_SYSCALL,
     COOP_INTERRUPCION,
+    PEDIR_TAM_PAGINA,
+    DESLOCKEAR_PAGINAS,
 } t_operacion;
 
 

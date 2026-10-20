@@ -127,6 +127,8 @@ const char* op_code_to_string(t_operacion op_code) {
         case COOP_EXIT: return "COOP_EXIT";
         case COOP_SYSCALL: return "COOP_SYSCALL";
         case COOP_INTERRUPCION: return "COOP_INTERRUPCION";
+        case PEDIR_TAM_PAGINA: return "PEDIR_TAM_PAGINA";
+        case DESLOCKEAR_PAGINAS: return "DESLOCKEAR_PAGINAS";
         default: return "UNKNOWN_OP_CODE";
     }
 }

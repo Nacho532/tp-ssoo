@@ -17,7 +17,7 @@ void atender_planificador(int socket_cliente) {
 
         log_info(logger, "Operación recibida del Planificador con OP_CODE: %s", op_code_to_string(paquete->codigo_operacion));
 
-        switch (paquete->codigo_operacion) {
+        switch ((int)paquete->codigo_operacion) {
             case CREAR_JOB: {
                 log_info(logger, "ESTA POR CREAR");
                 int32_t jid = buffer_read_int32(paquete->buffer);
@@ -80,7 +80,7 @@ void atender_planificador(int socket_cliente) {
                 desbloquear_paginas_memoria(buffer_read_int32(paquete->buffer));
                 enviar_paquete(crear_paquete(OK, buffer_create(0)), socket_cliente);
                 break;
-            case PLACA_OP_DESLOCKEAR_PAGINAS: {
+            case DESLOCKEAR_PAGINAS: {
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 bool ok = desbloquear_paginas_memoria(jid);
                 enviar_paquete(crear_paquete(ok ? OK : ERROR, buffer_create(0)), socket_cliente);

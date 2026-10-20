@@ -50,14 +50,6 @@ typedef enum {
     ACCESO_MEMORIA_ERROR
 } t_resultado_acceso_memoria;
 
-/*
- * Estos códigos fueron agregados al contrato después de la versión actual de
- * utils. Se mantienen al final de t_operacion para interoperar sin tocar otros
- * módulos en esta rama.
- */
-#define PLACA_OP_PEDIR_TAM_PAGINA 27
-#define PLACA_OP_DESLOCKEAR_PAGINAS 28
-
 extern t_log* logger;
 extern t_config* config;
 extern t_dictionary* memoria_instrucciones;

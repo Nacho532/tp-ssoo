@@ -1,8 +1,7 @@
 #include "placa_global.h"
-#include "placa_offload.h"
-#include "placa_reemplazo.h"
-#include "placa_tabla_paginas.h"
+#include "placa_paginacion.h"
 #include <commons/string.h>
+#include <string.h>
 
 static void* memoria_datos;
 static uint32_t tamanio_memoria;
@@ -105,7 +104,8 @@ bool liberar_espacio_memoria(int32_t jid, uint32_t direccion) {
             pagina->marco = -1;
         }
         uint32_t tamanio_reserva = reserva->paginas * tamanio_pagina;
-        list_remove_and_destroy(job->reservas, i, liberar_reserva);
+        t_reserva_placa* reserva_liberada = list_remove(job->reservas, i);
+        liberar_reserva(reserva_liberada);
         log_info(logger, "## JID: %d - Liberación - Dirección Lógica: %u - Tamaño: %u", jid, direccion, tamanio_reserva);
         return true;
     }
