@@ -15,15 +15,17 @@ void atender_planificador(int socket_cliente) {
             break;
         }
 
-        log_info(logger, "Paquete de prueba recibido del Planificador con OP_CODE: %s", op_code_to_string(paquete->codigo_operacion));
+        log_info(logger, "Operación recibida del Planificador con OP_CODE: %s", op_code_to_string(paquete->codigo_operacion));
 
         switch (paquete->codigo_operacion) {
             case CREAR_JOB: {
+                log_info(logger, "ESTA POR CREAR");
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 int32_t length = buffer_read_int32(paquete->buffer);
                 char* path = buffer_read_string(paquete->buffer, &length);
-
-                // Instancia la memoria de instrucciones para el nuevo Job
+   
+            
+                log_info(logger, "ANTES MEM (Path recibido: %s)", path);
                 crear_memoria_instrucciones_job(jid, path);
                 if (!crear_job_memoria(jid)) {
                     free(path);
@@ -31,6 +33,7 @@ void atender_planificador(int socket_cliente) {
                     break;
                 }
                 free(path);
+                log_info(logger, "DESPUES MEM");
 
                 // Responde OK al Planificador
                 t_buffer* buf_respuesta = buffer_create(1);

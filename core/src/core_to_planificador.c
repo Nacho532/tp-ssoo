@@ -14,11 +14,8 @@ int conectar_con_planificador(void) {
     if (socket_fd != -1) {
         
         enviar_handshake_core(socket_fd, id_core,HANDSHAKE_CORE_DISPATCH);
-
-        
         char* respuesta_handshake = recibir_handshake(socket_fd);
         if (respuesta_handshake != NULL) {
-    
             log_info(logger, "## Conectado a Planificador exitosamente");
             free(respuesta_handshake);
         } else {
@@ -34,32 +31,26 @@ int conectar_con_planificador(void) {
 }
 int conectar_con_planificador_interrupciones(void) {
     char* ip = config_get_string_value(config, "IP_PLANIFICADOR");
-    char* puerto = config_get_string_value(config, "PUERTO_PLANIFICADOR");
+    char* puerto_interrupciones = config_get_string_value(config, "PUERTO_INTERRUPCIONES");
 
-    log_info(logger, "Intentando conectar canal de interrupciones en %s:%s", ip, puerto);
-    int socket_fd = crear_socket_cliente(ip, puerto);
+    log_info(logger, "Intentando conectar canal de interrupciones en %s:%s", ip, puerto_interrupciones);
+    int socket_fd = crear_socket_cliente(ip, puerto_interrupciones);
 
-    if (socket_fd != -1) {
-    
+    if (socket_fd != -1) {    
         enviar_handshake_core(socket_fd, id_core,HANDSHAKE_CORE_INTERRUPCION);
         log_info(logger, "Canal de interrupciones conectado con éxito");
     }
-
     return socket_fd;
 }
 
-bool probar_comunicacion_planificador(int socket_fd) {
+/* bool probar_comunicacion_planificador(int socket_fd) {
     log_info(logger, "Enviando paquete de prueba a Planificador...");
 
     t_buffer* buffer = buffer_create(sizeof(int32_t));
     buffer_add_int32(buffer, atoi(id_core));
 
-    
-
     //t_paquete* paquete = crear_paquete(HANDSHAKE_CORE_DISPATCH, buffer);
-
     t_paquete* paquete = crear_paquete(HANDSHAKE_CORE, buffer);
-
     enviar_paquete(paquete, socket_fd);
 
     t_paquete* respuesta = recibir_paquete(socket_fd);
@@ -73,7 +64,7 @@ bool probar_comunicacion_planificador(int socket_fd) {
     destruir_paquete(respuesta);
     return true;
 }
-
+*/
 void enviar_devolucion_contexto(int socket, int jid, t_registros* registros, t_motivo_devolucion motivo) {
     
     t_buffer* buffer_regs = empaquetar_registros(registros);

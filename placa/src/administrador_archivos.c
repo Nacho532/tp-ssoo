@@ -23,7 +23,24 @@ void crear_memoria_instrucciones_job(int jid, char* nombre_archivo) {
             list_add(lista_instrucciones, string_duplicate(linea));
         }
     }
-
+    /*while (getline(&linea, &len, archivo) != -1) {
+        // 1. Duplicamos la línea original que leyó getline
+        char* instruccion = string_duplicate(linea);
+        
+        // 2. Hacemos el trim sobre la copia
+        string_trim(&instruccion); 
+        
+        // 3. Verificamos si tiene contenido
+        if (!string_is_empty(instruccion)) {
+            // La metemos en la lista. NO liberamos la memoria acá porque 
+            // la lista va a guardar este puntero.
+            list_add(lista_instrucciones, instruccion);
+        } else {
+            // Si estaba vacía, la liberamos para no tener memory leaks
+            free(instruccion);
+        }
+    }
+    */
     free(linea);
     fclose(archivo);
     free(path_completo);
