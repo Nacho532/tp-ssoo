@@ -1,81 +1,27 @@
 #include "placa_global.h"
+#include "placa_offload.h"
+#include "placa_reemplazo.h"
+#include "placa_tabla_paginas.h"
 #include <commons/string.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 static void* memoria_datos;
-static FILE* offload;
 static uint32_t tamanio_memoria;
 static uint32_t tamanio_pagina;
-static uint32_t tamanio_offload;
-static uint32_t paginas_offload;
 static uint32_t proximo_offload;
 static uint64_t reloj_acceso;
-static uint32_t indice_clock;
-
-static uint32_t paginas_para(uint32_t tamanio) {
-    return (tamanio + tamanio_pagina - 1) / tamanio_pagina;
-}
 
 static t_job_placa* buscar_job(int32_t jid) {
-    char* clave = string_itoa(jid);
-    t_job_placa* job = dictionary_get(jobs_placa, clave);
-    free(clave);
-    return job;
+    return buscar_job_tabla_paginas(jid);
 }
 
 static t_pagina_placa* buscar_pagina(t_job_placa* job, uint32_t pagina) {
-    for (int i = 0; i < list_size(job->paginas); i++) {
-        t_pagina_placa* entrada = list_get(job->paginas, i);
-        if (entrada->pagina == pagina) return entrada;
-    }
-    return NULL;
+    return buscar_pagina_tabla_paginas(job, pagina);
 }
 
 static int32_t buscar_marco_libre(void) {
     for (uint32_t i = 0; i < cantidad_marcos_placa; i++)
         if (!marcos_placa[i].ocupado) return (int32_t)i;
     return -1;
-}
-
-static t_pagina_placa* elegir_victima(void) {
-    t_pagina_placa* victima = NULL;
-    for (int32_t i = 0; i < (int32_t)cantidad_marcos_placa; i++) {
-        uint32_t indice = (indice_clock + (uint32_t)i) % cantidad_marcos_placa;
-        t_marco_placa* marco = &marcos_placa[indice];
-        if (!marco->ocupado) continue;
-        t_job_placa* job = buscar_job(marco->jid);
-        t_pagina_placa* pagina = job ? buscar_pagina(job, marco->pagina) : NULL;
-        if (pagina == NULL || pagina->lockeada) continue;
-        if (string_equals_ignore_case(config_get_string_value(config, "ALGORITMO_REEMPLAZO"), "LRU")) {
-            if (victima == NULL || pagina->ultimo_acceso < victima->ultimo_acceso) victima = pagina;
-        } else if (!pagina->modificada) {
-            indice_clock = (indice + 1) % cantidad_marcos_placa;
-            return pagina;
-        } else if (victima == NULL) {
-            victima = pagina;
-        }
-    }
-    return victima;
-}
-
-static bool acceder_offload(uint32_t pagina_offload, void* buffer, bool escribir) {
-    if (offload == NULL || pagina_offload >= paginas_offload) return false;
-    pthread_mutex_lock(&mutex_memoria_placa);
-    uint32_t demora = config_get_int_value(config, "RETARDO_OFFLOAD");
-    usleep(demora * 1000);
-    if (fseek(offload, (long)pagina_offload * tamanio_pagina, SEEK_SET) != 0) {
-        pthread_mutex_unlock(&mutex_memoria_placa);
-        return false;
-    }
-    size_t resultado = escribir
-        ? fwrite(buffer, 1, tamanio_pagina, offload)
-        : fread(buffer, 1, tamanio_pagina, offload);
-    if (escribir) fflush(offload);
-    pthread_mutex_unlock(&mutex_memoria_placa);
-    return resultado == tamanio_pagina;
 }
 
 static void liberar_pagina(void* elemento) {
@@ -122,7 +68,8 @@ bool terminar_job_memoria(int32_t jid) {
 
 int32_t asignar_espacio_memoria(int32_t jid, uint32_t tamanio) {
     t_job_placa* job = buscar_job(jid);
-    uint32_t paginas = paginas_para(tamanio);
+    uint32_t paginas = paginas_necesarias(tamanio, tamanio_pagina);
+    uint32_t paginas_offload = config_get_int_value(config, "TAM_OFFLOAD") / tamanio_pagina;
     if (job == NULL || paginas == 0 || proximo_offload + paginas > paginas_offload)
         return -1;
     t_reserva_placa* reserva = malloc(sizeof(t_reserva_placa));
@@ -182,13 +129,13 @@ bool cargar_pagina_memoria(int32_t jid, uint32_t pagina) {
     int32_t marco = buscar_marco_libre();
     t_pagina_placa* victima = NULL;
     if (marco < 0) {
-        victima = elegir_victima();
+        victima = elegir_victima_reemplazo();
         if (victima == NULL) return false;
         t_job_placa* job_victima = buscar_job(marcos_placa[victima->marco].jid);
         marco = victima->marco;
         if (victima->modificada) {
             uint8_t* pagina_memoria = memoria_datos + marco * tamanio_pagina;
-            if (!acceder_offload(victima->pagina_offload, pagina_memoria, true)) return false;
+            if (!escribir_pagina_offload(victima->pagina_offload, pagina_memoria)) return false;
             log_info(logger, "## JID: %d - Bajada al Offload - Página: %u", job_victima->jid, victima->pagina);
         }
         victima->presente = false;
@@ -196,9 +143,10 @@ bool cargar_pagina_memoria(int32_t jid, uint32_t pagina) {
         log_info(logger, "## Reemplazo - Marco: %d - JID Víctima: %d - Página Víctima: %u", marco, job_victima->jid, victima->pagina);
     }
     uint8_t* pagina_memoria = memoria_datos + marco * tamanio_pagina;
-    if (!acceder_offload(entrada->pagina_offload, pagina_memoria, false)) memset(pagina_memoria, 0, tamanio_pagina);
+    if (!leer_pagina_offload(entrada->pagina_offload, pagina_memoria)) memset(pagina_memoria, 0, tamanio_pagina);
     entrada->presente = true;
     entrada->marco = marco;
+    entrada->modificada = false;
     entrada->ultimo_acceso = ++reloj_acceso;
     marcos_placa[marco].ocupado = true;
     marcos_placa[marco].jid = jid;
@@ -215,36 +163,61 @@ bool desbloquear_paginas_memoria(int32_t jid) {
 }
 
 bool leer_memoria(int32_t jid, uint32_t direccion, uint32_t tamanio, void* destino) {
-    if (buscar_job(jid) == NULL || direccion + tamanio > tamanio_memoria) return false;
+    return leer_memoria_resultado(jid, direccion, tamanio, destino) == ACCESO_MEMORIA_OK;
+}
+
+t_resultado_acceso_memoria leer_memoria_resultado(int32_t jid, uint32_t direccion, uint32_t tamanio, void* destino) {
+    t_job_placa* job = buscar_job(jid);
+    if (job == NULL || destino == NULL || tamanio > UINT32_MAX - direccion)
+        return ACCESO_MEMORIA_INVALIDO;
+    if (tamanio == 0) return ACCESO_MEMORIA_OK;
+    uint32_t pagina_final = (direccion + tamanio - 1) / tamanio_pagina;
+    if (pagina_final >= job->paginas_totales) return ACCESO_MEMORIA_INVALIDO;
+
     uint8_t* salida = destino;
     while (tamanio > 0) {
-        uint32_t marco = direccion / tamanio_pagina;
+        uint32_t pagina_numero = direccion / tamanio_pagina;
         uint32_t desplazamiento = direccion % tamanio_pagina;
         uint32_t cantidad = tamanio_pagina - desplazamiento;
         if (cantidad > tamanio) cantidad = tamanio;
-        if (marco >= cantidad_marcos_placa || !marcos_placa[marco].ocupado || marcos_placa[marco].jid != jid) return false;
-        memcpy(salida, memoria_datos + direccion, cantidad);
+        t_pagina_placa* pagina = buscar_pagina(job, pagina_numero);
+        if (pagina == NULL || !pagina->asignada) return ACCESO_MEMORIA_INVALIDO;
+        if (!pagina->presente) return ACCESO_MEMORIA_PAGE_FAULT;
+        uint32_t direccion_fisica = (uint32_t)pagina->marco * tamanio_pagina + desplazamiento;
+        memcpy(salida, memoria_datos + direccion_fisica, cantidad);
+        pagina->ultimo_acceso = ++reloj_acceso;
         salida += cantidad; direccion += cantidad; tamanio -= cantidad;
     }
-    return true;
+    return ACCESO_MEMORIA_OK;
 }
 
 bool escribir_memoria(int32_t jid, uint32_t direccion, uint32_t tamanio, const void* origen) {
-    if (buscar_job(jid) == NULL || direccion + tamanio > tamanio_memoria) return false;
+    return escribir_memoria_resultado(jid, direccion, tamanio, origen) == ACCESO_MEMORIA_OK;
+}
+
+t_resultado_acceso_memoria escribir_memoria_resultado(int32_t jid, uint32_t direccion, uint32_t tamanio, const void* origen) {
+    t_job_placa* job = buscar_job(jid);
+    if (job == NULL || origen == NULL || tamanio > UINT32_MAX - direccion)
+        return ACCESO_MEMORIA_INVALIDO;
+    if (tamanio == 0) return ACCESO_MEMORIA_OK;
+    uint32_t pagina_final = (direccion + tamanio - 1) / tamanio_pagina;
+    if (pagina_final >= job->paginas_totales) return ACCESO_MEMORIA_INVALIDO;
+
     const uint8_t* entrada_origen = origen;
     while (tamanio > 0) {
-        uint32_t marco = direccion / tamanio_pagina;
+        uint32_t pagina_numero = direccion / tamanio_pagina;
         uint32_t desplazamiento = direccion % tamanio_pagina;
         uint32_t cantidad = tamanio_pagina - desplazamiento;
         if (cantidad > tamanio) cantidad = tamanio;
-        if (marco >= cantidad_marcos_placa || !marcos_placa[marco].ocupado || marcos_placa[marco].jid != jid) return false;
-        memcpy(memoria_datos + direccion, entrada_origen, cantidad);
-        t_job_placa* job = buscar_job(jid);
-        t_pagina_placa* pagina = buscar_pagina(job, marcos_placa[marco].pagina);
+        t_pagina_placa* pagina = buscar_pagina(job, pagina_numero);
+        if (pagina == NULL || !pagina->asignada) return ACCESO_MEMORIA_INVALIDO;
+        if (!pagina->presente) return ACCESO_MEMORIA_PAGE_FAULT;
+        uint32_t direccion_fisica = (uint32_t)pagina->marco * tamanio_pagina + desplazamiento;
+        memcpy(memoria_datos + direccion_fisica, entrada_origen, cantidad);
         pagina->modificada = true; pagina->ultimo_acceso = ++reloj_acceso;
         entrada_origen += cantidad; direccion += cantidad; tamanio -= cantidad;
     }
-    return true;
+    return ACCESO_MEMORIA_OK;
 }
 
 void imprimir_info_memoria(void) {
@@ -276,26 +249,21 @@ void imprimir_tls_memoria(void) {
 void inicializar_memoria_placa(void) {
     tamanio_memoria = config_get_int_value(config, "TAM_MEMORIA");
     tamanio_pagina = config_get_int_value(config, "TAM_PAGINA");
-    tamanio_offload = config_get_int_value(config, "TAM_OFFLOAD");
-    paginas_offload = tamanio_offload / tamanio_pagina;
     proximo_offload = 0;
     cantidad_marcos_placa = tamanio_memoria / tamanio_pagina;
     memoria_datos = calloc(1, tamanio_memoria);
     marcos_placa = calloc(cantidad_marcos_placa, sizeof(t_marco_placa));
-    offload = fopen(config_get_string_value(config, "PATH_OFFLOAD"), "r+b");
-    if (offload == NULL) offload = fopen(config_get_string_value(config, "PATH_OFFLOAD"), "w+b");
-    if (offload != NULL) {
-        fseek(offload, 0, SEEK_END);
-        if ((uint32_t)ftell(offload) < tamanio_offload) {
-            fseek(offload, tamanio_offload - 1, SEEK_SET);
-            fputc(0, offload);
-            fflush(offload);
-        }
-    }
+    if (!inicializar_offload_placa())
+        log_error(logger, "No se pudo inicializar el Offload");
 }
 
 void finalizar_memoria_placa(void) {
-    if (offload != NULL) fclose(offload);
+    finalizar_offload_placa();
     free(memoria_datos);
     free(marcos_placa);
+}
+
+uint32_t cantidad_paginas_job(int32_t jid) {
+    t_job_placa* job = buscar_job(jid);
+    return job == NULL ? 0 : job->paginas_totales;
 }

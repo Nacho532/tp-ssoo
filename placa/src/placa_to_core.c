@@ -18,6 +18,15 @@ void atender_core(int socket_cliente, char* id_core) {
         log_info(logger, "Paquete de prueba recibido del Core %s con OP_CODE: %s", id_core, op_code_to_string(paquete->codigo_operacion));
         
         switch (paquete->codigo_operacion) {
+            case CONSULTA_MEMORIA_PROCESO: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                uint32_t tamanio = (uint32_t)buffer_read_int32(paquete->buffer);
+                int32_t direccion = asignar_espacio_memoria(jid, tamanio);
+                t_buffer* respuesta = buffer_create(sizeof(int32_t));
+                buffer_add_int32(respuesta, direccion);
+                enviar_paquete(crear_paquete(CONSULTA_MEMORIA_PROCESO, respuesta), socket_cliente);
+                break;
+            }
             case FETCH: {
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 int32_t pc = buffer_read_int32(paquete->buffer);
