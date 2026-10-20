@@ -50,6 +50,14 @@ typedef enum {
     ACCESO_MEMORIA_ERROR
 } t_resultado_acceso_memoria;
 
+/*
+ * Estos códigos fueron agregados al contrato después de la versión actual de
+ * utils. Se mantienen al final de t_operacion para interoperar sin tocar otros
+ * módulos en esta rama.
+ */
+#define PLACA_OP_PEDIR_TAM_PAGINA 27
+#define PLACA_OP_DESLOCKEAR_PAGINAS 28
+
 extern t_log* logger;
 extern t_config* config;
 extern t_dictionary* memoria_instrucciones;
@@ -76,6 +84,8 @@ bool leer_memoria(int32_t jid, uint32_t direccion, uint32_t tamanio, void* desti
 bool escribir_memoria(int32_t jid, uint32_t direccion, uint32_t tamanio, const void* origen);
 t_resultado_acceso_memoria leer_memoria_resultado(int32_t jid, uint32_t direccion, uint32_t tamanio, void* destino);
 t_resultado_acceso_memoria escribir_memoria_resultado(int32_t jid, uint32_t direccion, uint32_t tamanio, const void* origen);
+bool leer_memoria_fisica(int32_t jid, uint32_t direccion_fisica, uint32_t tamanio, void* destino);
+bool escribir_memoria_fisica(int32_t jid, uint32_t direccion_fisica, uint32_t tamanio, const void* origen);
 uint32_t cantidad_paginas_job(int32_t jid);
 void imprimir_info_memoria(void);
 void imprimir_tls_memoria(void);

@@ -80,6 +80,12 @@ void atender_planificador(int socket_cliente) {
                 desbloquear_paginas_memoria(buffer_read_int32(paquete->buffer));
                 enviar_paquete(crear_paquete(OK, buffer_create(0)), socket_cliente);
                 break;
+            case PLACA_OP_DESLOCKEAR_PAGINAS: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                bool ok = desbloquear_paginas_memoria(jid);
+                enviar_paquete(crear_paquete(ok ? OK : ERROR, buffer_create(0)), socket_cliente);
+                break;
+            }
             default:
                 log_warning(logger, "Operación desconocida del Planificador con OP_CODE: %d", paquete->codigo_operacion);
                 break;

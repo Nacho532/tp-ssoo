@@ -162,6 +162,51 @@ bool desbloquear_paginas_memoria(int32_t jid) {
     return true;
 }
 
+static bool rango_fisico_valido(int32_t jid, uint32_t direccion_fisica, uint32_t tamanio) {
+    if (tamanio_pagina == 0 || buscar_job(jid) == NULL || direccion_fisica > tamanio_memoria ||
+        tamanio > tamanio_memoria - direccion_fisica)
+        return false;
+
+    if (tamanio == 0) return true;
+    uint32_t primer_marco = direccion_fisica / tamanio_pagina;
+    uint32_t ultimo_marco = (direccion_fisica + tamanio - 1) / tamanio_pagina;
+    if (ultimo_marco >= cantidad_marcos_placa) return false;
+
+    for (uint32_t marco = primer_marco; marco <= ultimo_marco; marco++) {
+        if (!marcos_placa[marco].ocupado || marcos_placa[marco].jid != jid)
+            return false;
+    }
+    return true;
+}
+
+bool leer_memoria_fisica(int32_t jid, uint32_t direccion_fisica, uint32_t tamanio, void* destino) {
+    if (destino == NULL || !rango_fisico_valido(jid, direccion_fisica, tamanio))
+        return false;
+    pthread_mutex_lock(&mutex_memoria_placa);
+    memcpy(destino, memoria_datos + direccion_fisica, tamanio);
+    pthread_mutex_unlock(&mutex_memoria_placa);
+    return true;
+}
+
+bool escribir_memoria_fisica(int32_t jid, uint32_t direccion_fisica, uint32_t tamanio, const void* origen) {
+    if (origen == NULL || !rango_fisico_valido(jid, direccion_fisica, tamanio))
+        return false;
+    pthread_mutex_lock(&mutex_memoria_placa);
+    memcpy(memoria_datos + direccion_fisica, origen, tamanio);
+    uint32_t primer_marco = tamanio == 0 ? 0 : direccion_fisica / tamanio_pagina;
+    uint32_t ultimo_marco = tamanio == 0 ? 0 : (direccion_fisica + tamanio - 1) / tamanio_pagina;
+    for (uint32_t marco = primer_marco; marco <= ultimo_marco && tamanio > 0; marco++) {
+        t_job_placa* job = buscar_job(jid);
+        t_pagina_placa* pagina = buscar_pagina(job, marcos_placa[marco].pagina);
+        if (pagina != NULL) {
+            pagina->modificada = true;
+            pagina->ultimo_acceso = ++reloj_acceso;
+        }
+    }
+    pthread_mutex_unlock(&mutex_memoria_placa);
+    return true;
+}
+
 bool leer_memoria(int32_t jid, uint32_t direccion, uint32_t tamanio, void* destino) {
     return leer_memoria_resultado(jid, direccion, tamanio, destino) == ACCESO_MEMORIA_OK;
 }
