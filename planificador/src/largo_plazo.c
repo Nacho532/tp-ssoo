@@ -9,8 +9,10 @@ void* largo_plazo(void* arg) {
 void planificar_largo_plazo(void) {
     while (1) {
         sem_wait(&sem_largo_plazo);
+            log_info(logger, "PRIMER WHILE DE LP");
 
         while (1) {
+            log_info(logger, "2DO WHILE DE LP");
             sem_wait(&mutex_new);
             bool hay_new = !list_is_empty(cola_new);
             sem_post(&mutex_new);
@@ -19,7 +21,7 @@ void planificar_largo_plazo(void) {
             if (!puede_ingresar_nuevo_job()) break;
 
             sem_wait(&mutex_new);
-            t_job* job = list_remove(cola_new, 0);   // FIFO
+            t_pcb* job = list_remove(cola_new, 0);   // FIFO
             sem_post(&mutex_new);
 
             pasar_a_ready(job);

@@ -1,3 +1,0 @@
-NOOP
-SET AX 6
-EXIT
