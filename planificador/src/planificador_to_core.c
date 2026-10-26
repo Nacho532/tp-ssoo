@@ -92,7 +92,7 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
     free(socket_ptr);
 
     t_paquete* paquete = recibir_paquete(socket);
-    if (paquete == NULL || paquete->codigo_operacion == HANDSHAKE_CORE_INTERRUPCION) {
+    if (paquete == NULL || paquete->codigo_operacion != HANDSHAKE_CORE_INTERRUPCION) {
         log_error(logger, "Handshake INTERRUPT fallido o OP_CODE incorrecto.");
         if (paquete) destruir_paquete(paquete);
         liberar_conexion(socket);

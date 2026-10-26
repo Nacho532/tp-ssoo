@@ -81,7 +81,6 @@ void enviar_devolucion_contexto(int socket, int jid, t_registros* registros, t_m
     
     t_paquete* paquete = crear_paquete(ACTUALIZAR_CONTEXTO, buffer);
     enviar_paquete(paquete, socket);
-    destruir_paquete(paquete);
     
     free(buffer_regs->stream);
     free(buffer_regs);
