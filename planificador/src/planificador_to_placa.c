@@ -30,11 +30,8 @@ void enviar_crear_job_a_placa(int32_t jid, char* path) {
     buffer_add_int32(buffer, lenght);
     buffer_add(buffer, path, lenght);
 
-    //buffer_add_string(buffer, lenght, path);
-
     t_paquete* paquete = crear_paquete(CREAR_JOB, buffer);
     sem_wait(&mutex_placa);
     enviar_paquete(paquete, socket_placa);
     sem_post(&mutex_placa);
-    
 }

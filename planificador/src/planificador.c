@@ -156,18 +156,23 @@ void pasar_a_new(t_pcb* job) {
 
 void pasar_a_ready(t_pcb* job) {
     STATE anterior = job->estado_actual;
-    job->estado_actual = READY;
-    job->estado_actual = READY;
-    log_info(logger, "## (%d) Pasa del estado %s al estado READY", job->JID, estado_to_string(anterior));
 
+    if (anterior == BLOCKED) {
+        sem_wait(&mutex_blocked);
+        list_remove_element(cola_blocked, job);
+        sem_post(&mutex_blocked);
+    }
+
+    job->estado_actual = READY;
     clock_gettime(CLOCK_MONOTONIC, &job->ts_entrada_ready);
 
-    sem_wait(&mutex_ready);
-    list_add(cola_ready, job);   // ← RR: al final
-    sem_post(&mutex_ready);
-    
-    sem_post(&sem_corto_plazo);
+    log_info(logger,"## (%d) Pasa del estado %s al estado READY",job->JID,estado_to_string(anterior));
 
+    sem_wait(&mutex_ready);
+    list_add(cola_ready, job);
+    sem_post(&mutex_ready);
+
+    sem_post(&sem_corto_plazo);
 }
 
 
@@ -193,8 +198,12 @@ void pasar_a_blocked(t_pcb* job) {
     STATE anterior = job->estado_actual;
     job->estado_actual = BLOCKED;
 
-    log_info(logger, "## (%d) Pasa del estado %s al estado BLOCKED", job->JID, estado_to_string(anterior));
-   
+    sem_wait(&mutex_blocked);
+    list_add(cola_blocked, job);
+    sem_post(&mutex_blocked);
+
+    log_info(logger,"## (%d) Pasa del estado %s al estado BLOCKED",job->JID, estado_to_string(anterior)
+    );
 }
 
 void pasar_a_exit(t_pcb* job) {
@@ -213,7 +222,6 @@ void pasar_a_exit(t_pcb* job) {
         job->rafaga_actual = NULL;
     }
 }
-
 
 
 t_cpu* buscar_cpu_libre(void) {

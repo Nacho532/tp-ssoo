@@ -4,6 +4,34 @@
 #include <utils/conexion.h>
 #include <utils/buffer.h>
 
+static void guardar_contexto_job(t_pcb* job, t_registros* regs) {
+    job->contexto->pc = regs->PC;
+
+    job->contexto->p0 = regs->P0;
+    job->contexto->p1 = regs->P1;
+    job->contexto->p2 = regs->P2;
+    job->contexto->p3 = regs->P3;
+    job->contexto->p4 = regs->P4;
+    job->contexto->p5 = regs->P5;
+
+    job->contexto->ax = regs->AX;
+    job->contexto->bx = regs->BX;
+    job->contexto->cx = regs->CX;
+    job->contexto->dx = regs->DX;
+
+    job->contexto->e1 = regs->E1;
+    job->contexto->e2 = regs->E2;
+    job->contexto->e3 = regs->E3;
+
+    job->pc = regs->PC;
+}
+
+static void quitar_cpu_de_lista(t_cpu* cpu) {
+    sem_wait(&mutex_cpu_list);
+    list_remove_element(cpu_list, cpu);
+    sem_post(&mutex_cpu_list);
+}
+
 void* administrar_cpus_dispatch(void* arg) {
     while (inicio_modulo) {
         int32_t* socket_cpu = malloc(sizeof(int32_t));
@@ -25,7 +53,7 @@ void agregar_cpu_dispatch(int32_t* socket_ptr) {
 
     t_paquete* paquete = recibir_paquete(socket);
     if (paquete == NULL || paquete->codigo_operacion != HANDSHAKE_CORE_DISPATCH) {
-        log_error(logger, "Handshake DISPATCH fallido o OP_CODE incorrecto.");
+        log_error(logger, "Handshake DISPATCH fallido o codigo de operacion incorrecto.");
         if (paquete) destruir_paquete(paquete);
         liberar_conexion(socket);
         return;
@@ -35,7 +63,7 @@ void agregar_cpu_dispatch(int32_t* socket_ptr) {
     char* identificador = buffer_read_string(paquete->buffer, &len);
     destruir_paquete(paquete);
 
-    log_info(logger, "## Módulo: Core %s (Canal Dispatch)", identificador);
+    log_info(logger, "##Módulo: Core %s (Canal Dispatch)", identificador);
     enviar_handshake(socket, "PLANIFICADOR");
 
     sem_wait(&mutex_cpu_list);
@@ -93,7 +121,7 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
 
     t_paquete* paquete = recibir_paquete(socket);
     if (paquete == NULL || paquete->codigo_operacion != HANDSHAKE_CORE_INTERRUPCION) {
-        log_error(logger, "Handshake INTERRUPT fallido o OP_CODE incorrecto.");
+        log_error(logger, "Handshake INTERRUPT fallido o codigo de operacion incorrecto.");
         if (paquete) destruir_paquete(paquete);
         liberar_conexion(socket);
         return;
@@ -121,187 +149,307 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
 bool atender_respuesta_cpu(t_cpu* cpu) {
     t_paquete* paquete = recibir_paquete(cpu->socket_dispatch);
 
-    if (paquete == NULL || paquete->codigo_operacion == HANDSHAKE_CORE_INTERRUPCION) {
-        log_warning(logger, "Core %s desconectado. Recuperando Job huérfano.", cpu->identificador);
+    if (paquete == NULL) {
+        log_warning(logger, "CORE: %s Desconectado.", cpu->identificador);
 
-        int32_t jid_huerfano = cpu->jid_ejecutando;
-        if (jid_huerfano != -1) {
-            sem_wait(&mutex_exec);
-            t_pcb* job = remover_job_de_exec(jid_huerfano);
-            sem_post(&mutex_exec);
+        int32_t jid = cpu->jid_ejecutando;
 
-            if (job != NULL) {
-                if (job->cpu_id) { free(job->cpu_id); job->cpu_id = NULL; }
-                pasar_a_ready(job);
-                log_info(logger, "## (%d) Devuelto a READY por desconexión del Core", jid_huerfano);
-            }
-        }
-
-        cpu->ocupada = false;
-        cpu->jid_ejecutando = -1;
-
-        sem_wait(&mutex_cpu_list);
-        list_remove_element(cpu_list, cpu);
-        sem_post(&mutex_cpu_list);
-
-        sem_post(&sem_corto_plazo);
-
-        if (paquete) destruir_paquete(paquete);
-        return false;
-    }
-
-    switch (paquete->codigo_operacion) {
-
-        case COOP_INTERRUPCION: {
-            int32_t jid = buffer_read_int32(paquete->buffer);
-            t_contexto* ctx = malloc(sizeof(t_contexto));
-            buffer_read(paquete->buffer, ctx, sizeof(t_contexto));
-
+        if (jid != -1) {
             sem_wait(&mutex_exec);
             t_pcb* job = remover_job_de_exec(jid);
             sem_post(&mutex_exec);
 
             if (job != NULL) {
-                //HRRN: actualizar rafaga estimada
-                if (job->rafaga_actual) {
+                if (job->cpu_id != NULL) {
+                    free(job->cpu_id);
+                    job->cpu_id = NULL;
+                }
+                if (job->rafaga_actual != NULL) {
                     uint64_t rafaga_real = temporal_gettime(job->rafaga_actual);
                     temporal_stop(job->rafaga_actual);
+                    temporal_destroy(job->rafaga_actual);
+                    job->rafaga_actual = NULL;
                     actualizar_rafaga_estimada(job, rafaga_real);
                 }
 
-                memcpy(job->contexto, ctx, sizeof(t_contexto));
-                job->pc = ctx->pc;
-
-                cpu->ocupada = false;
-                cpu->jid_ejecutando = -1;
-                if (job->cpu_id) { free(job->cpu_id); job->cpu_id = NULL; }
-
+                //si el core se desconectó, libero paginas que haya dejado lockeadas.
+                //TODO: implementar esta funcion
+                placa_deslockear_paginas(jid);
                 pasar_a_ready(job);
             }
-            free(ctx);
-            break;
+
+            cpu->ocupada = false;
+            cpu->jid_ejecutando = -1;
+            quitar_cpu_de_lista(cpu);
         }
 
-        case COOP_SYSCALL: {
-            int32_t jid = buffer_read_int32(paquete->buffer);
-            int32_t nombre_len = buffer_read_int32(paquete->buffer);
-            char* nombre = buffer_read_string(paquete->buffer, &nombre_len);
+        return false;
+    }
 
-            log_info(logger, "## (%d) - Solicitó syscall: %s", jid, nombre);
+    switch(paquete->codigo_operacion){
+
+        case SYSCALL: {
+            int32_t jid = buffer_read_int32(paquete->buffer);
+            t_syscall syscall = (t_syscall)buffer_read_int32(paquete->buffer);
 
             sem_wait(&mutex_exec);
             t_pcb* job = buscar_job_en_exec(jid);
             sem_post(&mutex_exec);
 
-            if (job == NULL) {
-                log_error(logger, "Syscall de JID %d que no está en EXEC.", jid);
-                free(nombre);
+            if (job == NULL || cpu->jid_ejecutando != jid) {
+                log_error(logger, "SYSCALL recibida para un JID que no está en EXEC: %d", jid);
+
+                t_paquete* respuesta = crear_paquete(ERROR, buffer_create(0));
+                enviar_paquete(respuesta, cpu->socket_dispatch);
                 break;
             }
 
             job->estadisticas->cantidad_syscalls++;
 
-            if (string_equals_ignore_case(nombre, "INIT_JOB")) {
-                
-                int32_t path_len = buffer_read_int32(paquete->buffer);
-                char* path = buffer_read_string(paquete->buffer, &path_len);
+            switch (syscall) {
+                case SC_INIT_JOB: {
+                    int32_t largo_path = buffer_read_int32(paquete->buffer);
+                    char* path = buffer_read_string(paquete->buffer, &largo_path);
+                    t_pcb* nuevo_job = crear_proceso(path);
+                    t_buffer* buffer_placa = buffer_create(sizeof(int32_t) * 2 + largo_path);
+                    buffer_add_int32(buffer_placa, nuevo_job->JID);
+                    buffer_add_int32(buffer_placa, largo_path);
+                    buffer_add_string(buffer_placa, largo_path, path);
 
-                t_pcb* nuevo = crear_proceso(path);
-                enviar_crear_job_a_placa(nuevo->JID, path);
-                pasar_a_new(nuevo);
+                    t_paquete* pedido_placa = crear_paquete(CREAR_JOB, buffer_placa);
 
-                // Responder OK al Core
-                t_buffer* buf = buffer_create(sizeof(bool));
-                buffer_add_bool(buf, true);
-                t_paquete* resp = crear_paquete(OK, buf);
-                enviar_paquete(resp, cpu->socket_dispatch);
+                    sem_wait(&mutex_placa);
+                    enviar_paquete(pedido_placa, socket_placa);
+                    t_paquete* respuesta_placa = recibir_paquete(socket_placa);
+                    sem_post(&mutex_placa);
 
-                // No bloqueante: el Job sigue en EXEC, la CPU sigue ocupada.
-                // Relanzar atender_respuesta_cpu para seguir escuchando.
-                pthread_t th;
-                pthread_create(&th, NULL, (void*)atender_respuesta_cpu, cpu);
-                pthread_detach(th);
+                    if (respuesta_placa != NULL && respuesta_placa->codigo_operacion == OK) {
+                        pasar_a_new(nuevo_job);
 
-                free(path);
-            }
-            else if (string_equals_ignore_case(nombre, "EXIT")) {
-                sem_wait(&mutex_exec);
-                list_remove_element(cola_exec, job);
-                sem_post(&mutex_exec);
-                cpu->ocupada = false;
-                cpu->jid_ejecutando = -1;
-                if (job->cpu_id) { free(job->cpu_id); job->cpu_id = NULL; }
+                        t_paquete* respuesta_core = crear_paquete(OK, buffer_create(0));
+                        enviar_paquete(respuesta_core, cpu->socket_dispatch);
+                    } else {
+                        log_error(logger, "Placa no pudo crear el JID %d", nuevo_job->JID);
 
-                pasar_a_exit(job);
+                        t_paquete* respuesta_core = crear_paquete(ERROR, buffer_create(0));
+                        enviar_paquete(respuesta_core, cpu->socket_dispatch);
 
-                // Liberar job
-                free(job->path);
-                free(job->contexto);
-                free(job->estadisticas);
-                free(job);
+                        free(nuevo_job->path);
+                        free(nuevo_job->contexto);
+                        free(nuevo_job->estadisticas);
+                        free(nuevo_job);
+                    }
 
-                sem_post(&sem_corto_plazo);
-            }
-            else {
-                //syscall bloqueante (LOAD_BATCH, LABEL, REPORT, etc.)
-                sem_wait(&mutex_exec);
-                list_remove_element(cola_exec, job);
-                sem_post(&mutex_exec);
-                cpu->ocupada = false;
-                cpu->jid_ejecutando = -1;
-                if (job->cpu_id) { free(job->cpu_id); job->cpu_id = NULL; }
+                    if (respuesta_placa != NULL) {
+                        destruir_paquete(respuesta_placa);
+                    }
 
-                //HRRN: actualizar ráfaga estimada
-                if (job->rafaga_actual) {
-                    uint64_t rafaga_real = temporal_gettime(job->rafaga_actual);
-                    temporal_stop(job->rafaga_actual);
-                    actualizar_rafaga_estimada(job, rafaga_real);
+                    free(path);
+                    break;
                 }
 
-                pasar_a_blocked(job);
-                sem_post(&sem_corto_plazo);
-            }
+                case SC_ALLOC: {
+                    int32_t tamanio = buffer_read_int32(paquete->buffer);
+                    t_buffer* buffer_placa = buffer_create(sizeof(int32_t) * 2);
+                    buffer_add_int32(buffer_placa, jid);
+                    buffer_add_int32(buffer_placa, tamanio);
 
-            free(nombre);
+                    t_paquete* pedido_placa = crear_paquete(CONSULTA_MEMORIA_PROCESO, buffer_placa);
+
+                    sem_wait(&mutex_placa);
+                    enviar_paquete(pedido_placa, socket_placa);
+                    t_paquete* respuesta_placa = recibir_paquete(socket_placa);
+                    sem_post(&mutex_placa);
+
+                    if (respuesta_placa != NULL &&respuesta_placa->codigo_operacion ==  CONSULTA_MEMORIA_PROCESO) {
+                        int32_t direccion_logica = buffer_read_int32(respuesta_placa->buffer);
+                        destruir_paquete(respuesta_placa);
+
+                        if (direccion_logica >= 0) {
+                            t_buffer* buffer_core = buffer_create(sizeof(int32_t));
+                            buffer_add_int32(buffer_core, direccion_logica);
+
+                            t_paquete* respuesta_core = crear_paquete(OK, buffer_core);
+                            enviar_paquete(respuesta_core, cpu->socket_dispatch);
+                        } else {
+                            t_paquete* respuesta_core = crear_paquete(ERROR, buffer_create(0));
+                            enviar_paquete(respuesta_core, cpu->socket_dispatch);
+                        }
+                    } else {
+                        if (respuesta_placa != NULL) {
+                            destruir_paquete(respuesta_placa);
+                        }
+
+                        t_paquete* respuesta_core = crear_paquete(ERROR, buffer_create(0));
+                        enviar_paquete(respuesta_core, cpu->socket_dispatch);
+                    }
+                    break;
+                }
+
+                case SC_FREE: {
+                    uint32_t direccion_logica = (uint32_t)buffer_read_int32(paquete->buffer);
+                    bool liberado = placa_liberar_memoria(jid, direccion_logica);
+
+                    t_paquete* respuesta_core = crear_paquete(liberado ? OK : ERROR, buffer_create(0));
+                    enviar_paquete(respuesta_core, cpu->socket_dispatch);
+                    break;
+                }
+                default: {
+                    log_error(logger, "SYSCALL no bloqueante desconocida: %d", syscall);
+                    t_paquete* respuesta_core = crear_paquete(ERROR, buffer_create(0));
+                    enviar_paquete(respuesta_core, cpu->socket_dispatch);
+                    break;
+                }
+            }
             break;
         }
-
         case ACTUALIZAR_CONTEXTO: {
             int32_t jid = buffer_read_int32(paquete->buffer);
+            t_motivo_devolucion motivo = (t_motivo_devolucion)buffer_read_int32(paquete->buffer);
+
+            t_registros* regs = desempaquetar_registros(paquete->buffer);
 
             sem_wait(&mutex_exec);
             t_pcb* job = remover_job_de_exec(jid);
             sem_post(&mutex_exec);
 
-            if (job != NULL) {
-                job->estadisticas->cantidad_page_faults++;
+            if (job == NULL) {
+                log_error(logger, "Contexto recibido para un JID que no está en EXEC: %d", jid);
+                free(regs);
+                break;
+            }
+            guardar_contexto_job(job, regs);
+            free(regs);
 
-                cpu->ocupada = false;
-                cpu->jid_ejecutando = -1;
-                if (job->cpu_id) { free(job->cpu_id); job->cpu_id = NULL; }
+            cpu->ocupada = false;
+            cpu->jid_ejecutando = -1;
 
-                // HRRN
-                if (job->rafaga_actual) {
-                    uint64_t rafaga_real = temporal_gettime(job->rafaga_actual);
-                    temporal_stop(job->rafaga_actual);
-                    actualizar_rafaga_estimada(job, rafaga_real);
+            if (job->cpu_id != NULL) {
+                free(job->cpu_id);
+                job->cpu_id = NULL;
+            }
+
+            if (job->rafaga_actual != NULL) {
+                uint64_t rafaga_real = temporal_gettime(job->rafaga_actual);
+                temporal_stop(job->rafaga_actual);
+                actualizar_rafaga_estimada(job, rafaga_real);
+            }
+
+            switch (motivo) {
+                case INTERRUPCION:
+                    pasar_a_ready(job);
+                    break;
+
+                case FIN_QUANTUM:
+                    pasar_a_ready(job);
+                    break;
+
+                case PAGE_FAULT: {
+                    uint32_t numero_pagina =  (uint32_t)buffer_read_int32(paquete->buffer);
+                    job->estadisticas->cantidad_page_faults++;
+                    pasar_a_blocked(job);
+
+                    t_buffer* buffer_placa = buffer_create(sizeof(int32_t) * 2);
+                    buffer_add_int32(buffer_placa, jid);
+                    buffer_add_int32(buffer_placa, numero_pagina);
+
+                    t_paquete* pedido_placa = crear_paquete(LEER_PAGINA_COMPLETA, buffer_placa);
+
+                    sem_wait(&mutex_placa);
+                    enviar_paquete(pedido_placa, socket_placa);
+                    t_paquete* respuesta_placa = recibir_paquete(socket_placa);
+                    sem_post(&mutex_placa);
+
+                    if (respuesta_placa != NULL && respuesta_placa->codigo_operacion == OK){
+                        pasar_a_ready(job);
+                    } else {
+                        pasar_a_exit(job);
+                        sem_post(&sem_corto_plazo);
+                    }
+                    destruir_paquete(respuesta_placa);    
+                    break;
                 }
 
-                pasar_a_blocked(job);
+                case SYSCALL_BLOQUEANTE: {
+                    t_syscall syscall = (t_syscall)buffer_read_int32(paquete->buffer);
+                    job->estadisticas->cantidad_syscalls++;
+                    pasar_a_blocked(job);
 
-                //TODO: hay que hacer la parte donde la placa pide la carga de la pagina,
-                //cuando la placa responda con eso, el JOB vuuelve a READY.
+                    switch (syscall) {
+                        case SC_LOAD_BATCH:
+                            //TODO
+                            //Se encola el pedido para la funcion que maneja el servicio.
+                            //Se levanta el corto plazo para mientras pueda ejecutar otro job.
+                            sem_post(&sem_corto_plazo);
+                            break;
 
-                sem_post(&sem_corto_plazo);
+                        case SC_LABEL:
+                            //TODO
+                            //Se encola el pedido para la funcion que maneja el servicio.
+                            //Se levanta el corto plazo para mientras pueda ejecutar otro job.
+                            sem_post(&sem_corto_plazo);
+                            break;
+
+                        case SC_REPORT:
+                            //TODO
+                            //Se encola el pedido para la funcion que maneja el servicio.
+                            //Se levanta el corto plazo para mientras pueda ejecutar otro job.
+                            sem_post(&sem_corto_plazo);
+                            break;
+
+                        case SC_SAVE_CHECKPOINT:
+                            log_info(logger,"## (<JID: %d>) - Solicitó syscall: <SAVE_CHECKPOINT>",jid);
+                            placa_deslockear_paginas(jid);////implementar
+                            pasar_a_ready(job);
+                            break;
+
+                        case SC_LOAD_CHECKPOINT:
+                            log_info(logger,"## (<JID: %d>) - Solicitó syscall: <LOAD_CHECKPOINT>",jid);
+                            placa_deslockear_paginas(jid);//implementar
+                            pasar_a_ready(job);
+                            break;
+
+                        case SC_DELETE_CHECKPOINT:
+                            log_info(logger,"## (<JID: %d>) - Solicitó syscall: <DELETE_CHECKPOINT>",jid);
+                            pasar_a_ready(job);
+                            break;
+
+                        default:
+                            log_error(logger,"Syscall bloqueante desconocida: %d",syscall);
+                            pasar_a_exit(job);
+                            sem_post(&sem_corto_plazo);
+                            break;
+                    }
+
+                    break;
+                }
+
+                case FIN_JOB:
+                    pasar_a_exit(job);
+                    sem_post(&sem_corto_plazo);
+                    break;
+                default:
+                    log_error(logger, "Motivo de devolución desconocido: %d", motivo);
+                    pasar_a_exit(job);
+                    sem_post(&sem_corto_plazo);
+                    break;
             }
             break;
         }
-
         default:
-            log_warning(logger, "OP_CODE no manejado: %s", op_code_to_string(paquete->codigo_operacion));
+            log_warning(logger,"Opcode no manejado desde Core: %s",op_code_to_string(paquete->codigo_operacion));
             break;
     }
 
     destruir_paquete(paquete);
     return true;
 }
+
+void placa_deslockear_paginas(int32_t jid){
+
+}
+
+bool placa_liberar_memoria(int32_t jid, uint32_t direccion_logica){
+
+}
+

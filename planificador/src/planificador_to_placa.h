@@ -5,5 +5,7 @@
 
 int conectar_con_placa(void);
 void enviar_crear_job_a_placa(int32_t jid, char* path);
+void placa_deslockear_paginas(int32_t jid);
+bool placa_liberar_memoria(int32_t jid, uint32_t direccion_logica);
 
 #endif

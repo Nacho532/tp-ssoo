@@ -58,4 +58,5 @@ extern bool inicio_modulo;
 void iniciar_logger_config(char* path_config);
 void finalizar_planificador(void);
 
+
 #endif
