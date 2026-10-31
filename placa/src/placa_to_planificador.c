@@ -86,6 +86,13 @@ void atender_planificador(int socket_cliente) {
                 enviar_paquete(crear_paquete(ok ? OK : ERROR, buffer_create(0)), socket_cliente);
                 break;
             }
+            case LIBERAR_MEMORIA_PROCESO: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                uint32_t direccion = (uint32_t)buffer_read_int32(paquete->buffer);
+                bool ok = liberar_espacio_memoria(jid, direccion);
+                enviar_paquete(crear_paquete(ok ? OK : ERROR, buffer_create(0)), socket_cliente);
+                break;
+            }
             default:
                 log_warning(logger, "Operación desconocida del Planificador con OP_CODE: %d", paquete->codigo_operacion);
                 break;

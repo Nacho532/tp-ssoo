@@ -129,6 +129,7 @@ const char* op_code_to_string(t_operacion op_code) {
         case COOP_INTERRUPCION: return "COOP_INTERRUPCION";
         case PEDIR_TAM_PAGINA: return "PEDIR_TAM_PAGINA";
         case DESLOCKEAR_PAGINAS: return "DESLOCKEAR_PAGINAS";
+        case LIBERAR_MEMORIA_PROCESO: return "LIBERAR_MEMORIA_PROCESO";
         default: return "UNKNOWN_OP_CODE";
     }
 }
