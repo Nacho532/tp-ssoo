@@ -35,3 +35,53 @@ void enviar_crear_job_a_placa(int32_t jid, char* path) {
     enviar_paquete(paquete, socket_placa);
     sem_post(&mutex_placa);
 }
+
+bool placa_escribir_memoria(int32_t jid, uint32_t direccion_fisica,uint32_t tamanio,const void* bytes) {
+    t_buffer* buffer = buffer_create(sizeof(int32_t) * 3 + tamanio);
+    buffer_add_int32(buffer, jid);
+    buffer_add_int32(buffer, (int32_t) direccion_fisica);
+    buffer_add_int32(buffer, (int32_t) tamanio);
+    buffer_add(buffer, (void*) bytes, (int32_t) tamanio);
+    t_paquete* pedido = crear_paquete(WRITE_MEMORIA, buffer);
+    sem_wait(&mutex_placa);
+    enviar_paquete(pedido, socket_placa);
+    t_paquete* respuesta = recibir_paquete(socket_placa);
+    sem_post(&mutex_placa);
+    bool ok = respuesta != NULL && respuesta->codigo_operacion == OK;
+    return ok;
+}
+
+bool placa_deslockear_paginas(int32_t jid) {
+    t_buffer* buffer = buffer_create(sizeof(int32_t));
+    buffer_add_int32(buffer, jid);
+    t_paquete* pedido = crear_paquete(DESLOCKEAR_PAGINAS, buffer);
+    sem_wait(&mutex_placa);
+    enviar_paquete(pedido, socket_placa);
+    t_paquete* respuesta = recibir_paquete(socket_placa);
+    sem_post(&mutex_placa);
+    bool ok = respuesta != NULL && respuesta->codigo_operacion == OK;
+    if (respuesta != NULL) destruir_paquete(respuesta);
+    return ok;
+}
+
+bool placa_liberar_memoria(int32_t jid, uint32_t direccion_logica) {
+    t_buffer* buffer = buffer_create(sizeof(int32_t) * 2);
+    buffer_add_int32(buffer, jid);
+    buffer_add_int32(buffer, (int32_t) direccion_logica);
+
+    t_paquete* pedido = crear_paquete(LIBERAR_MEMORIA_PROCESO, buffer);
+
+    sem_wait(&mutex_placa);
+    enviar_paquete(pedido, socket_placa);
+    t_paquete* respuesta = recibir_paquete(socket_placa);
+    sem_post(&mutex_placa);
+
+    bool ok = respuesta != NULL && respuesta->codigo_operacion == OK;
+
+    if (respuesta != NULL) {
+        destruir_paquete(respuesta);
+    }
+
+    destruir_paquete(pedido);
+    return ok;
+}

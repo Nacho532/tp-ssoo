@@ -1,4 +1,5 @@
 #include "planificador_to_core.h"
+#include "loader_service.h"
 #include "planificador.h"
 #include <utils/paquete.h>
 #include <utils/conexion.h>
@@ -264,11 +265,9 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
                     if (respuesta_placa != NULL &&respuesta_placa->codigo_operacion ==  CONSULTA_MEMORIA_PROCESO) {
                         int32_t direccion_logica = buffer_read_int32(respuesta_placa->buffer);
                         destruir_paquete(respuesta_placa);
-
                         if (direccion_logica >= 0) {
                             t_buffer* buffer_core = buffer_create(sizeof(int32_t));
                             buffer_add_int32(buffer_core, direccion_logica);
-
                             t_paquete* respuesta_core = crear_paquete(OK, buffer_core);
                             enviar_paquete(respuesta_core, cpu->socket_dispatch);
                         } else {
@@ -279,7 +278,6 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
                         if (respuesta_placa != NULL) {
                             destruir_paquete(respuesta_placa);
                         }
-
                         t_paquete* respuesta_core = crear_paquete(ERROR, buffer_create(0));
                         enviar_paquete(respuesta_core, cpu->socket_dispatch);
                     }
@@ -377,9 +375,7 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
 
                     switch (syscall) {
                         case SC_LOAD_BATCH:
-                            //TODO
-                            //Se encola el pedido para la funcion que maneja el servicio.
-                            //Se levanta el corto plazo para mientras pueda ejecutar otro job.
+                            loader_encolar(jid, paquete->buffer);
                             sem_post(&sem_corto_plazo);
                             break;
 
@@ -445,11 +441,4 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
     return true;
 }
 
-void placa_deslockear_paginas(int32_t jid){
-
-}
-
-bool placa_liberar_memoria(int32_t jid, uint32_t direccion_logica){
-
-}
 

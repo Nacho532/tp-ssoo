@@ -202,8 +202,7 @@ void pasar_a_blocked(t_pcb* job) {
     list_add(cola_blocked, job);
     sem_post(&mutex_blocked);
 
-    log_info(logger,"## (%d) Pasa del estado %s al estado BLOCKED",job->JID, estado_to_string(anterior)
-    );
+    log_info(logger,"## (%d) Pasa del estado %s al estado BLOCKED",job->JID, estado_to_string(anterior));
 }
 
 void pasar_a_exit(t_pcb* job) {

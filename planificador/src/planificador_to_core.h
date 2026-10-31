@@ -9,5 +9,4 @@ void agregar_cpu_dispatch(int32_t* socket_ptr);
 void agregar_cpu_interrupt(int32_t* socket_ptr);
 
 
-
 #endif

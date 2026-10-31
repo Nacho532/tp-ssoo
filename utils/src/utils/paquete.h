@@ -44,6 +44,7 @@ typedef enum {
     COOP_INTERRUPCION,
     PEDIR_TAM_PAGINA,
     DESLOCKEAR_PAGINAS,
+    LIBERAR_MEMORIA_PROCESO,
 } t_operacion;
 
 

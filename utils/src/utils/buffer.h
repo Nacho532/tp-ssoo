@@ -6,6 +6,7 @@
 #include<stdint.h>
 #include<commons/log.h>
 #include<commons/string.h>
+#include <stdbool.h>
 
 typedef struct {
     int32_t size; // Tamaño del payload
