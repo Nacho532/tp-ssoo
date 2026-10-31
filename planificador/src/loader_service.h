@@ -2,6 +2,7 @@
 #define LOADER_SERVICE_H_
 
 #include "planificador.h"
+#include <semaphore.h>
 
 typedef struct {
     uint32_t direccion_fisica;
@@ -22,5 +23,6 @@ typedef struct {
 
 void loader_iniciar(void);
 void loader_encolar(int32_t jid, t_buffer* buffer);
+
 
 #endif

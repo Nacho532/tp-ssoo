@@ -1,5 +1,7 @@
 #include "planificador_to_core.h"
 #include "loader_service.h"
+#include "labeler_service.h"
+#include "logger_service.h"
 #include "planificador.h"
 #include <utils/paquete.h>
 #include <utils/conexion.h>
@@ -380,28 +382,24 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
                             break;
 
                         case SC_LABEL:
-                            //TODO
-                            //Se encola el pedido para la funcion que maneja el servicio.
-                            //Se levanta el corto plazo para mientras pueda ejecutar otro job.
+                            labeler_encolar(jid, paquete->buffer);
                             sem_post(&sem_corto_plazo);
                             break;
 
                         case SC_REPORT:
-                            //TODO
-                            //Se encola el pedido para la funcion que maneja el servicio.
-                            //Se levanta el corto plazo para mientras pueda ejecutar otro job.
+                            logger_encolar(jid, paquete->buffer);
                             sem_post(&sem_corto_plazo);
                             break;
 
                         case SC_SAVE_CHECKPOINT:
                             log_info(logger,"## (<JID: %d>) - Solicitó syscall: <SAVE_CHECKPOINT>",jid);
-                            placa_deslockear_paginas(jid);////implementar
+                            placa_deslockear_paginas(jid);
                             pasar_a_ready(job);
                             break;
 
                         case SC_LOAD_CHECKPOINT:
                             log_info(logger,"## (<JID: %d>) - Solicitó syscall: <LOAD_CHECKPOINT>",jid);
-                            placa_deslockear_paginas(jid);//implementar
+                            placa_deslockear_paginas(jid);
                             pasar_a_ready(job);
                             break;
 

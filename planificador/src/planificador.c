@@ -1,4 +1,7 @@
 #include "planificador.h"
+#include "loader_service.h"
+#include "labeler_service.h"
+#include "logger_service.h"
 
 int main(int argc, char* argv[]) {
     if (argc < 3) {
@@ -70,8 +73,9 @@ void iniciar_modulo(char* path_config) {
     cola_exec = list_create();
     cola_blocked = list_create();
     cpu_list = list_create();
-
-
+    loader_iniciar();
+    labeler_iniciar();
+    logger_service_iniciar();
     sem_init(&mutex_new, 0, 1);
     sem_init(&mutex_ready, 0, 1);
     sem_init(&mutex_blocked, 0, 1);

@@ -85,3 +85,23 @@ bool placa_liberar_memoria(int32_t jid, uint32_t direccion_logica) {
     destruir_paquete(pedido);
     return ok;
 }
+
+bool placa_leer_memoria(int32_t jid, uint32_t direccion_fisica,uint32_t tamanio, void* destino) {
+    t_buffer* buffer = buffer_create(sizeof(int32_t) * 3);
+    buffer_add_int32(buffer, jid);
+    buffer_add_int32(buffer, (int32_t)direccion_fisica);
+    buffer_add_int32(buffer, (int32_t)tamanio);
+    t_paquete* pedido = crear_paquete(READ_MEMORIA, buffer);
+    sem_wait(&mutex_placa);
+    enviar_paquete(pedido, socket_placa);
+    t_paquete* respuesta = recibir_paquete(socket_placa);
+    sem_post(&mutex_placa);
+    if (respuesta == NULL)
+        return false;
+    bool ok = respuesta->codigo_operacion == READ_MEMORIA;
+    if (ok) {
+        memcpy(destino, respuesta->buffer->stream + respuesta->buffer->offset,tamanio);
+    }
+    destruir_paquete(respuesta);
+    return ok;
+}
