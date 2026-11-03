@@ -64,11 +64,9 @@ buffer_read_string(buffer, &longitud_nombre);
 
     for (int32_t i = 0; i < solicitud->cantidad_tramos; i++) {
 
-        solicitud->tramos[i].direccion_fisica =
-            (uint32_t) buffer_read_int32(buffer);
+        solicitud->tramos[i].direccion_fisica =(uint32_t) buffer_read_int32(buffer);
 
-        solicitud->tramos[i].tamanio =
-            (uint32_t) buffer_read_int32(buffer);
+        solicitud->tramos[i].tamanio = (uint32_t) buffer_read_int32(buffer);
     }
 
     sem_wait(&mutex_cola_checkpoints);
@@ -103,88 +101,38 @@ static t_pcb* buscar_job_en_blocked(int32_t jid) {
 }
 
 
-/*
- * Esta función todavía depende de que implementes
- * la comunicación saliente con Storage.
- *
- * Debe enviar:
- * - JID
- * - Nombre del checkpoint
- * - Tamaño total
- * - Contenido leído de Placa
- *
- * Devuelve true si Storage confirmó el guardado.
- */
-static bool storage_guardar_checkpoint(
-    int32_t jid,
-    char* nombre_checkpoint,
-    uint32_t tamanio,
-    void* contenido
-) {
-    /*
-     * PENDIENTE:
-     * Implementar envío al Storage.
-     *
-     * Ejemplo futuro:
-     * return enviar_checkpoint_a_storage(
-     *     jid,
-     *     nombre_checkpoint,
-     *     tamanio,
-     *     contenido
-     * );
-     */
 
-    log_error(logger, "## (%d) Storage todavía no está implementado", jid);
-
+static bool storage_guardar_checkpoint(int32_t jid,char* nombre_checkpoint,uint32_t tamanio,void* contenido) {
+    log_error(logger, "## (%d) Storage todavia no esta implementado :( :( :(", jid);
     return false;
 }
 
 
 void* checkpoint_procesar_pedidos(void* arg) {
-
     (void)arg;
-
     while (1) {
 
         sem_wait(&semaforo_checkpoints);
 
         sem_wait(&mutex_cola_checkpoints);
 
-        t_solicitud_checkpoint* solicitud =
-            list_remove(cola_checkpoints, 0);
+        t_solicitud_checkpoint* solicitud =list_remove(cola_checkpoints, 0);
 
         sem_post(&mutex_cola_checkpoints);
 
-        if (solicitud == NULL)
-            continue;
+        if (solicitud == NULL) continue;
 
         int32_t jid = solicitud->jid;
 
-        log_info(
-            logger,
-            "## (%d) inicia SAVE_CHECKPOINT: %s",
-            jid,
-            solicitud->nombre_checkpoint
-        );
+        log_info(logger,"## (%d) inicia SAVE_CHECKPOINT: %s",jid,solicitud->nombre_checkpoint);
 
-        /*
-         * Reservar espacio para almacenar todos los bytes
-         * que se van a leer desde Placa.
-         */
         char* contenido = malloc(solicitud->tam_total);
 
         if (contenido == NULL) {
-
-            log_error(
-                logger,
-                "## (%d) No se pudo reservar memoria para el checkpoint",
-                jid
-            );
-
+            log_error(logger,"## (%d) No se pudo reservar memoria para el checkpoint",jid);
             destruir_solicitud_checkpoint(solicitud);
             continue;
         }
-
 
         uint64_t suma_tamanios = 0;
 
@@ -208,13 +156,7 @@ void* checkpoint_procesar_pedidos(void* arg) {
 
             t_tramo_checkpoint* tramo = &solicitud->tramos[i];
 
-            if (!placa_leer_memoria(
-                    jid,
-                    tramo->direccion_fisica,
-                    tramo->tamanio,
-                    contenido + offset
-                )) {
-
+            if (!placa_leer_memoria(jid,tramo->direccion_fisica,tramo->tamanio,contenido + offset)) {
                 lectura_ok = false;
                 break;
             }
@@ -265,7 +207,6 @@ void* checkpoint_procesar_pedidos(void* arg) {
 
         destruir_solicitud_checkpoint(solicitud);
     }
-    return NULL;
 }
 
 void checkpoint_iniciar(void) {
