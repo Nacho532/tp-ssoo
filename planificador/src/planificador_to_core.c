@@ -2,6 +2,7 @@
 #include "loader_service.h"
 #include "labeler_service.h"
 #include "logger_service.h"
+#include "checkpoint.h"
 #include "planificador.h"
 #include <utils/paquete.h>
 #include <utils/conexion.h>
@@ -393,18 +394,24 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
 
                         case SC_SAVE_CHECKPOINT:
                             log_info(logger,"## (<JID: %d>) - Solicitó syscall: <SAVE_CHECKPOINT>",jid);
+                            /*dejo comentado porque falta la implementacion del lado del storage y sino
+                            va a romper todo, despues solo hay que descomentarla y sacar deslockear y 
+                            pasar a ready, ya que lo hace el hilo mismo de la solicitud*/
+                            //solicitud_checkpoint_encolar(jid,paquete->buffer);
                             placa_deslockear_paginas(jid);
                             pasar_a_ready(job);
                             break;
 
                         case SC_LOAD_CHECKPOINT:
                             log_info(logger,"## (<JID: %d>) - Solicitó syscall: <LOAD_CHECKPOINT>",jid);
+                            //solicitud_checkpoint_encolar(jid,paquete->buffer);
                             placa_deslockear_paginas(jid);
                             pasar_a_ready(job);
                             break;
 
                         case SC_DELETE_CHECKPOINT:
                             log_info(logger,"## (<JID: %d>) - Solicitó syscall: <DELETE_CHECKPOINT>",jid);
+                            //solicitud_checkpoint_encolar(jid,paquete->buffer);
                             pasar_a_ready(job);
                             break;
 
