@@ -3,6 +3,10 @@
 t_log* logger = NULL;
 t_config* config = NULL;
 t_dictionary* memoria_instrucciones = NULL;
+t_dictionary* jobs_placa = NULL;
+t_marco_placa* marcos_placa = NULL;
+uint32_t cantidad_marcos_placa = 0;
+pthread_mutex_t mutex_memoria_placa = PTHREAD_MUTEX_INITIALIZER;
 
 void iniciar_logger_config(char* path_config) {
     config = config_create(path_config);
@@ -19,9 +23,13 @@ void iniciar_logger_config(char* path_config) {
 
 void inicializar_estructuras_placa(void) {
     memoria_instrucciones = dictionary_create();
+    jobs_placa = dictionary_create();
+    inicializar_memoria_placa();
 }
 
 void finalizar_placa(void) {
+    if (jobs_placa != NULL) dictionary_destroy_and_destroy_elements(jobs_placa, destruir_job_placa);
+    finalizar_memoria_placa();
     if (logger != NULL) log_destroy(logger);
     if (config != NULL) config_destroy(config);
     if (memoria_instrucciones != NULL) dictionary_destroy(memoria_instrucciones);

@@ -1,5 +1,18 @@
 #include "placa.h"
 
+static void* atender_consola(void* unused) {
+    (void)unused;
+    char comando[32];
+    while (fgets(comando, sizeof(comando), stdin) != NULL) {
+        char* comando_limpio = comando;
+        string_trim(&comando_limpio);
+        if (string_equals_ignore_case(comando_limpio, "INFO")) imprimir_info_memoria();
+        else if (string_equals_ignore_case(comando_limpio, "TLS")) imprimir_tls_memoria();
+        else if (!string_is_empty(comando_limpio)) log_warning(logger, "Comando local desconocido: %s", comando_limpio);
+    }
+    return NULL;
+}
+
 void* enrutador_clientes(void* arg) {
     int socket_cliente = *(int*)arg;
     free(arg);
@@ -32,6 +45,10 @@ int main(int argc, char* argv[]) {
     iniciar_logger_config(path_config);
     inicializar_estructuras_placa();
     log_info(logger, "Iniciando modulo Placa...");
+
+    pthread_t hilo_consola;
+    pthread_create(&hilo_consola, NULL, atender_consola, NULL);
+    pthread_detach(hilo_consola);
 
     char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
     int socket_servidor = iniciar_servidor(puerto_escucha);
