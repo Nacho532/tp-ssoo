@@ -13,7 +13,19 @@ int main(int argc, char* argv[]) {
     iniciar_logger_config(path_config);
     log_info(logger, "Iniciando modulo Storage...");
 
-    // 3. Levantar servidor multihilo[cite: 11]
+        // 3. Inicializar el filesystem
+    if (!inicializar_filesystem()) {
+        log_error(logger, "No se pudo inicializar el filesystem");
+        finalizar_storage();
+        return EXIT_FAILURE;
+    }
+
+    pthread_t hilo_consola;
+    pthread_create(&hilo_consola, NULL, atender_consola_storage, NULL);
+    pthread_detach(hilo_consola);
+
+
+    // 4. Levantar servidor multihilo[cite: 11]
     char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
     int socket_servidor = iniciar_servidor(puerto_escucha);
     
@@ -25,7 +37,7 @@ int main(int argc, char* argv[]) {
     
     log_info(logger, "Storage escuchando conexiones entrantes en el puerto %s", puerto_escucha);
 
-    // 4. Bucle principal para aceptar clientes (Planificador) concurrentemente[cite: 11]
+    // 5. Bucle principal para aceptar clientes (Planificador) concurrentemente[cite: 11]
     while (1) {
         int socket_cliente = esperar_cliente(socket_servidor);
         if (socket_cliente != -1) {

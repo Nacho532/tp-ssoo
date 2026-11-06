@@ -17,6 +17,7 @@ void iniciar_logger_config(char* path_config) {
 }
 
 void finalizar_storage(void) {
+    finalizar_filesystem();
     if (logger != NULL) log_destroy(logger);
     if (config != NULL) config_destroy(config);
 }
