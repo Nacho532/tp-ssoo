@@ -30,6 +30,7 @@ void comando_info(void);
 void comando_ls(void);
 void comando_cat(char* nombre, uint32_t cantidad_bytes);
 bool guardar_checkpoint_local(char* nombre, const void* contenido, uint32_t tamanio);
+bool leer_checkpoint_local(char* nombre, void** contenido, uint32_t* tamanio);
 bool eliminar_checkpoint_local(char* nombre);
 void* atender_consola_storage(void* unused);
 

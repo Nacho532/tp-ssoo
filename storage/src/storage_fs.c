@@ -17,6 +17,7 @@ static uint32_t bloques_directorio;
 static uint32_t bloques_fat;
 static uint32_t retardo_acceso;
 static char* path_archivo_filesystem = NULL;
+static char* path_archivo_journal = NULL;
 
 static void log_acceso_fat(uint32_t entrada) {
     log_info(logger, "## Acceso FAT - Entrada: %u - Valor: 0x%08X",
@@ -327,6 +328,74 @@ static bool cargar_fat(void) {
     return true;
 }
 
+
+/*
+ * Journaling por snapshot: antes de modificar el volumen se persiste una
+ * copia completa. Si el proceso cae antes de confirmar, al reiniciar se
+ * restaura el volumen anterior. El archivo se elimina solamente despues
+ * de sincronizar el Filesystem actualizado.
+ */
+static bool journal_iniciar(void) {
+    FILE* origen = fopen(path_archivo_filesystem, "rb");
+    if (origen == NULL) return false;
+    FILE* journal = fopen(path_archivo_journal, "wb");
+    if (journal == NULL) { fclose(origen); return false; }
+
+    uint8_t* bloque = malloc(tam_bloque);
+    bool correcto = bloque != NULL;
+    for (uint32_t i = 0; correcto && i < cant_bloques; i++) {
+        if (fread(bloque, tam_bloque, 1, origen) != 1 ||
+            fwrite(bloque, tam_bloque, 1, journal) != 1)
+            correcto = false;
+    }
+    free(bloque);
+    if (correcto) correcto = fflush(journal) == 0 && fsync(fileno(journal)) == 0;
+    fclose(origen);
+    fclose(journal);
+    if (!correcto) unlink(path_archivo_journal);
+    return correcto;
+}
+
+static bool journal_restaurar(void) {
+    FILE* journal = fopen(path_archivo_journal, "rb");
+    if (journal == NULL) return errno == ENOENT;
+
+    FILE* destino = fopen(path_archivo_filesystem, "r+b");
+    if (destino == NULL) { fclose(journal); return false; }
+
+    uint8_t* bloque = malloc(tam_bloque);
+    bool correcto = bloque != NULL;
+    for (uint32_t i = 0; correcto && i < cant_bloques; i++) {
+        if (fread(bloque, tam_bloque, 1, journal) != 1 ||
+            fwrite(bloque, tam_bloque, 1, destino) != 1)
+            correcto = false;
+    }
+    free(bloque);
+    if (correcto) correcto = fflush(destino) == 0 && fsync(fileno(destino)) == 0;
+    fclose(journal);
+    fclose(destino);
+    if (correcto) {
+        unlink(path_archivo_journal);
+        log_info(logger, "## JOURNAL - Filesystem restaurado correctamente");
+    }
+    return correcto;
+}
+
+static bool journal_confirmar(void) {
+    if (fflush(archivo_filesystem) != 0 ||
+        fsync(fileno(archivo_filesystem)) != 0)
+        return false;
+    if (unlink(path_archivo_journal) != 0 && errno != ENOENT)
+        return false;
+    log_info(logger, "## JOURNAL - Operacion confirmada correctamente");
+    return true;
+}
+
+static bool journal_cancelar(void) {
+    if (!journal_restaurar()) return false;
+    return cargar_fat();
+}
+
 // INICIALIZACION
 
 bool inicializar_filesystem(void) {
@@ -382,6 +451,11 @@ bool inicializar_filesystem(void) {
             : "/filesystem.dat"
     );
 
+    path_archivo_journal = string_from_format("%s%s",
+        path_storage,
+        (path_storage[strlen(path_storage) - 1] == '/') ? "journal.dat" : "/journal.dat"
+    );
+
     tabla_fat = malloc(cant_bloques * sizeof(uint32_t));
 
     if (tabla_fat == NULL) return false;
@@ -401,6 +475,15 @@ bool inicializar_filesystem(void) {
 
     if (stat(path_archivo_filesystem, &st) != 0)
         return false;
+
+    // Si quedó un Journal por una caída, restaurar antes de validar la FAT.
+    if (access(path_archivo_journal, F_OK) == 0) {
+        if (!journal_restaurar()) {
+            log_error(logger, "No se pudo recuperar el Filesystem desde el Journal");
+            return false;
+        }
+        if (stat(path_archivo_filesystem, &st) != 0) return false;
+    }
 
     // Si no existe contenido, formatear
 
@@ -460,6 +543,8 @@ void finalizar_filesystem(void) {
 
     free(path_archivo_filesystem);
     path_archivo_filesystem = NULL;
+    free(path_archivo_journal);
+    path_archivo_journal = NULL;
 }
 
 // COMANDO INFO
@@ -657,6 +742,13 @@ bool guardar_checkpoint_local(char* nombre, const void* contenido, uint32_t tama
         }
     }
 
+    if (!journal_iniciar()) {
+        free(bloques);
+        pthread_mutex_unlock(&mutex_filesystem);
+        log_error(logger, "No se pudo crear Journal antes de guardar");
+        return false;
+    }
+
     if (!es_nuevo)
         liberar_cadena(anterior.bloque_inicial);
 
@@ -731,6 +823,14 @@ bool guardar_checkpoint_local(char* nombre, const void* contenido, uint32_t tama
 
     fflush(archivo_filesystem);
 
+    if (correcto)
+        correcto = journal_confirmar();
+
+    if (!correcto) {
+        if (!journal_cancelar())
+            log_error(logger, "## JOURNAL - Error al deshacer guardado de %s", nombre);
+    }
+
     if (correcto) {
         log_info(logger,
             "## Guardado Checkpoint: %s - Tamaño: %u completada",
@@ -739,6 +839,58 @@ bool guardar_checkpoint_local(char* nombre, const void* contenido, uint32_t tama
 
     pthread_mutex_unlock(&mutex_filesystem);
 
+    return correcto;
+}
+
+
+bool leer_checkpoint_local(char* nombre, void** contenido, uint32_t* tamanio) {
+    if (nombre == NULL || contenido == NULL || tamanio == NULL) return false;
+    *contenido = NULL;
+    *tamanio = 0;
+    pthread_mutex_lock(&mutex_filesystem);
+
+    int indice = buscar_entrada(nombre);
+    t_entrada_directorio entrada;
+    bool correcto = indice >= 0 && leer_entrada_directorio((uint32_t)indice, &entrada);
+    uint8_t* datos = NULL;
+    uint8_t* bloque = NULL;
+
+    if (correcto) {
+        datos = malloc(entrada.tamanio ? entrada.tamanio : 1);
+        bloque = malloc(tam_bloque);
+        correcto = datos != NULL && bloque != NULL;
+    }
+
+    uint32_t restante = correcto ? entrada.tamanio : 0;
+    uint32_t posicion = 0;
+    uint32_t actual = correcto ? entrada.bloque_inicial : 0;
+    uint32_t recorridos = 0;
+
+    while (correcto && restante > 0) {
+        if (actual < primer_bloque_datos || actual >= cant_bloques ||
+            recorridos++ >= cant_bloques || !leer_bloque(actual, bloque)) {
+            correcto = false;
+            break;
+        }
+        uint32_t copiar = restante < tam_bloque ? restante : tam_bloque;
+        memcpy(datos + posicion, bloque, copiar);
+        posicion += copiar;
+        restante -= copiar;
+        uint32_t siguiente = tabla_fat[actual] & 0x0FFFFFFF;
+        if (restante > 0) {
+            if (siguiente == FAT_FIN) correcto = false;
+            else actual = siguiente;
+        } else if (siguiente != FAT_FIN) correcto = false;
+    }
+
+    free(bloque);
+    if (correcto) {
+        *contenido = datos;
+        *tamanio = entrada.tamanio;
+    } else {
+        free(datos);
+    }
+    pthread_mutex_unlock(&mutex_filesystem);
     return correcto;
 }
 
@@ -759,6 +911,12 @@ bool eliminar_checkpoint_local(char* nombre) {
 
     leer_entrada_directorio((uint32_t)indice, &entrada);
 
+    if (!journal_iniciar()) {
+        pthread_mutex_unlock(&mutex_filesystem);
+        log_error(logger, "No se pudo crear Journal antes de eliminar");
+        return false;
+    }
+
     liberar_cadena(entrada.bloque_inicial);
 
     bool correcto = persistir_fat();
@@ -767,6 +925,14 @@ bool eliminar_checkpoint_local(char* nombre) {
 
     if (correcto)
         correcto = escribir_entrada_directorio((uint32_t)indice, &libre);
+
+    if (correcto)
+        correcto = journal_confirmar();
+
+    if (!correcto) {
+        if (!journal_cancelar())
+            log_error(logger, "## JOURNAL - Error al deshacer eliminacion de %s", nombre);
+    }
 
     if (correcto) {
         log_info(logger,
