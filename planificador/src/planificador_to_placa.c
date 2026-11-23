@@ -3,20 +3,42 @@
 #include <utils/conexion.h>
 #include <utils/paquete.h>
 #include <utils/buffer.h>
+#include <string.h>
+#include <stdlib.h>
 
 int conectar_con_placa(void) {
     char* ip = config_get_string_value(config, "IP_PLACA");
     char* puerto = config_get_string_value(config, "PUERTO_PLACA");
 
     log_info(logger, "Intentando conectar a Placa en %s:%s", ip, puerto);
+
     int socket_fd = crear_socket_cliente(ip, puerto);
 
     if (socket_fd != -1) {
         enviar_handshake(socket_fd, "PLANIFICADOR");
+
+        char* identificador = recibir_handshake(socket_fd);
+
+        if (identificador == NULL) {
+            log_error(logger, "No se pudo recibir el handshake de Placa.");
+            liberar_conexion(socket_fd);
+            return -1;
+        }
+
+        if (strcmp(identificador, "PLACA") != 0) {
+            log_error(logger, "Identificador incorrecto: %s", identificador);
+            free(identificador);
+            liberar_conexion(socket_fd);
+            return -1;
+        }
+
+        free(identificador);
+
         log_info(logger, "## Módulo: Placa");
     } else {
         log_error(logger, "Fallo al conectar con Placa");
     }
+
     return socket_fd;
 }
 
