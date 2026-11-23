@@ -38,34 +38,64 @@ t_paquete *recibir_paquete(int32_t socket) {
     int32_t err;
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->buffer = malloc(sizeof(t_buffer));
+    paquete->buffer->stream=NULL;
+    paquete->buffer->offset = 0;
+    paquete->buffer->size=0;
+
     // Primero recibimos el codigo de operacion
     paquete->codigo_operacion = recibir_operacion(socket);
+
+    if(paquete->codigo_operacion == (uint8_t)-1){
+        destruir_paquete(paquete);
+        return NULL;
+    }
+
     // Después ya podemos recibir el buffer. Primero su tamaño seguido del contenido
     err = recv(socket, &(paquete->buffer->size), sizeof(int32_t), 0);
-    if(err == -1) {
+
+    if(err <= 0) {
         log_error(logger, "Error al recibir tamaño de buffer: %s", strerror(errno));
-        paquete->codigo_operacion = -1;
-        return paquete;
-        //abort();
+        destruir_paquete(paquete);
+        return NULL;
     }
+    
+    //contempla que el tam sea erroneo o 0, que 0 es en los casos de mensaje de ERROR y OK
+    if(paquete->buffer->size<0){
+        destruir_paquete(paquete);
+        return NULL;
+    }else if (paquete->buffer->size==0)
+    {
+        return paquete;
+    }
+    
+
     paquete->buffer->stream = malloc(paquete->buffer->size);
     err = recv(socket, paquete->buffer->stream, paquete->buffer->size, 0);
-    if(err == -1) {
+
+    if(err <= 0) {
         log_error(logger, "Error al recibir buffer: %s", strerror(errno));
-        paquete->codigo_operacion = -1;
-        return paquete;
-        //abort();
+        destruir_paquete(paquete);
+        return NULL;
     }
-    paquete->buffer->offset = 0;
 
     return paquete;
 }
 
 char* recibir_handshake(int32_t fd_conexion) {
     t_paquete *handshake = recibir_paquete(fd_conexion);
+
+    //corrijo que ahora las respuestas de recv paquete pueden ser null,
+    //entonces no estaria bien leer cod operacion para comparar 
+
+    if (handshake == NULL) {
+        log_error(logger, "No se pudo recibir el handshake");
+        return NULL;
+    }
+
     if (handshake->codigo_operacion != HANDSHAKE) {
-        log_error(logger, "Codigo operación incorrecto para Handshake.");
-        //abort();
+        log_error(logger, "Codigo operación incorrecto para Handshake");
+        destruir_paquete(handshake);
+        return NULL;
     }
 
     int32_t length = buffer_read_int32(handshake->buffer);
@@ -80,6 +110,7 @@ char* recibir_handshake(int32_t fd_conexion) {
 
     return identificador;
 }
+
 
 void enviar_handshake(int32_t fd_conexion, char* p_identificador) {
     t_handshake* handshake = malloc(sizeof(t_handshake));
