@@ -55,7 +55,14 @@ void enviar_crear_job_a_placa(int32_t jid, char* path) {
     t_paquete* paquete = crear_paquete(CREAR_JOB, buffer);
     sem_wait(&mutex_placa);
     enviar_paquete(paquete, socket_placa);
+    // La Placa siempre responde: hay que consumir la respuesta para no desfasar el socket.
+    t_paquete* respuesta = recibir_paquete(socket_placa);
     sem_post(&mutex_placa);
+
+    if (respuesta == NULL || respuesta->codigo_operacion != OK) {
+        log_error(logger, "Placa no pudo crear el Job inicial (JID %d)", jid);
+    }
+    if (respuesta != NULL) destruir_paquete(respuesta);
 }
 
 bool placa_escribir_memoria(int32_t jid, uint32_t direccion_fisica,uint32_t tamanio,const void* bytes) {

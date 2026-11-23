@@ -37,7 +37,7 @@ void atender_planificador(int socket_cliente) {
 
                 // Responde OK al Planificador
                 t_buffer* buf_respuesta = buffer_create(1);
-                t_paquete* paquete_respuesta = crear_paquete(CREAR_JOB, buf_respuesta);
+                t_paquete* paquete_respuesta = crear_paquete(OK, buf_respuesta);
                 enviar_paquete(paquete_respuesta, socket_cliente);
                 break;
             }
