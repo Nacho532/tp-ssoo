@@ -2,6 +2,43 @@
 extern t_log *logger;
 
 
+int enviar_todo(int socket, void* buffer, int tamanio) {
+    int enviados = 0;
+    int resultado;
+
+    while(enviados < tamanio) {
+        resultado = send(socket, (char*)buffer + enviados, tamanio - enviados, MSG_NOSIGNAL);
+
+        if(resultado <= 0) {
+            return -1;
+        }
+
+        enviados += resultado;
+    }
+    return enviados;
+}
+
+int recibir_todo(int socket, void* buffer, int tamanio) {
+    int recibidos = 0;
+    int resultado;
+
+    while(recibidos < tamanio) {
+        resultado = recv(socket, (char*)buffer + recibidos, tamanio - recibidos, 0);
+
+        if(resultado == 0) {
+        return 0;
+        }           
+
+        if(resultado == -1) {
+        return -1;
+        }
+
+        recibidos += resultado;
+    }
+
+    return recibidos;
+}
+
 int32_t crear_socket_cliente(char *ip, char* port) {
     int32_t err;
     struct addrinfo hints, *server_info;
@@ -97,7 +134,7 @@ uint8_t recibir_operacion(int32_t socket_cliente)
 {
     uint8_t cod_op = (uint8_t)-1;
     int32_t err;
-    err = recv(socket_cliente, &cod_op, sizeof(uint8_t), 0);
+    err = recibir_todo(socket_cliente,&cod_op,sizeof(uint8_t));
     if (err == 0) {
         log_debug(logger, "Conexion cerrada por el cliente al recibir codigo de operacion.");
         return (uint8_t)-1;

@@ -1,4 +1,5 @@
 #include "paquete.h"
+#include "conexion.h"
 extern t_log *logger;
 
 t_paquete *crear_paquete(u_int8_t operacion, t_buffer *buffer) {
@@ -17,17 +18,19 @@ void enviar_paquete(t_paquete *paquete, int32_t socket) {
     int32_t err;
     void* a_enviar = malloc(paquete->buffer->size + sizeof(uint8_t) + sizeof(int32_t));
     int offset = 0;
-    memcpy(a_enviar + offset, &(paquete->codigo_operacion), sizeof(uint8_t));
-    offset += sizeof(uint8_t);
-    memcpy(a_enviar + offset, &(paquete->buffer->size), sizeof(int32_t));
-    offset += sizeof(int32_t);
-    memcpy(a_enviar + offset, paquete->buffer->stream, paquete->buffer->size);
 
-    err = send(socket, a_enviar, paquete->buffer->size + sizeof(uint8_t) + sizeof(int32_t), 0);
+    memcpy((char*)a_enviar + offset, &(paquete->codigo_operacion), sizeof(uint8_t));
+    offset += sizeof(uint8_t);
+    memcpy((char*)a_enviar + offset, &(paquete->buffer->size), sizeof(int32_t));
+    offset += sizeof(int32_t);
+    if(paquete->buffer->size > 0) {
+        memcpy((char*)a_enviar + offset, paquete->buffer->stream, paquete->buffer->size);
+    }
+
+    err = enviar_todo(socket,a_enviar,paquete->buffer->size + sizeof(uint8_t) + sizeof(int32_t));
 
     if(err == -1) {
         log_error(logger, "Error al enviar el paquete: %s", strerror(errno));
-        abort();
     }
 
     free(a_enviar);
@@ -51,13 +54,18 @@ t_paquete *recibir_paquete(int32_t socket) {
     }
 
     // Después ya podemos recibir el buffer. Primero su tamaño seguido del contenido
-    err = recv(socket, &(paquete->buffer->size), sizeof(int32_t), 0);
+    err = recibir_todo(socket,&(paquete->buffer->size),sizeof(int32_t));
 
-    if(err <= 0) {
+    if(err <0) {
         log_error(logger, "Error al recibir tamaño de buffer: %s", strerror(errno));
         destruir_paquete(paquete);
         return NULL;
+    }else if (err==0){
+        log_debug(logger, "Conexion cerrada por el cliente al recibir tamaño de buffer.");
+        destruir_paquete(paquete);
+        return NULL;
     }
+    
     
     //contempla que el tam sea erroneo o 0, que 0 es en los casos de mensaje de ERROR y OK
     if(paquete->buffer->size<0){
@@ -70,10 +78,15 @@ t_paquete *recibir_paquete(int32_t socket) {
     
 
     paquete->buffer->stream = malloc(paquete->buffer->size);
-    err = recv(socket, paquete->buffer->stream, paquete->buffer->size, 0);
+    err = recibir_todo(socket,paquete->buffer->stream,paquete->buffer->size); 
 
-    if(err <= 0) {
+    if(err <0) {
         log_error(logger, "Error al recibir buffer: %s", strerror(errno));
+        destruir_paquete(paquete);
+        return NULL;
+    }else if (err==0)
+    {
+        log_debug(logger, "Conexion cerrada por el cliente al recibir contenido de buffer.");
         destruir_paquete(paquete);
         return NULL;
     }

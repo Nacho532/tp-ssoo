@@ -28,4 +28,10 @@ uint8_t recibir_operacion(int32_t socket_cliente);
 //Inicia un servidor en el puerto especificado
 int32_t iniciar_servidor(char* puerto);
 
+//itera para asegurar de enviar todos los bytes
+static int enviar_todo(int socket, void* buffer, int tamanio);
+
+//itera para asegurar de recibir todos los bytes
+static int recibir_todo(int socket, void* buffer, int tamanio);
+
 #endif
