@@ -172,3 +172,15 @@ const char* motivo_fin_to_string(t_motivo_fin motivo) {
         default:                           return "DESCONOCIDO";
     }
 }
+
+const char* resultado_storage_to_string(t_resultado_storage resultado) {
+    switch (resultado) {
+        case STORAGE_OK:               return "OK";
+        case STORAGE_SIN_ESPACIO:      return "SIN_ESPACIO";
+        case STORAGE_DIRECTORIO_LLENO: return "DIRECTORIO_LLENO";
+        case STORAGE_NO_EXISTE:        return "NO_EXISTE";
+        case STORAGE_NOMBRE_INVALIDO:  return "NOMBRE_INVALIDO";
+        case STORAGE_ERROR_INTERNO:    return "ERROR_INTERNO";
+        default:                       return "DESCONOCIDO";
+    }
+}

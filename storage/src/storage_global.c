@@ -1,4 +1,5 @@
 #include "storage_global.h"
+#include "storage_fs.h"
 
 t_log* logger = NULL;
 t_config* config = NULL;

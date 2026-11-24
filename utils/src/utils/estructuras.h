@@ -53,6 +53,18 @@ typedef enum {
 
 const char* motivo_fin_to_string(t_motivo_fin motivo);
 
+// Resultado de una operación del Storage. Con ERROR viaja como [int32].
+typedef enum {
+    STORAGE_OK,
+    STORAGE_SIN_ESPACIO,       // Guardar: no alcanzan los bloques libres  -> el Planificador finaliza el Job
+    STORAGE_DIRECTORIO_LLENO,  // Guardar: no hay entradas libres          -> el Planificador finaliza el Job
+    STORAGE_NO_EXISTE,         // Cargar -> finaliza el Job; Eliminar -> solo se informa
+    STORAGE_NOMBRE_INVALIDO,   // vacío o de más de 22 caracteres
+    STORAGE_ERROR_INTERNO      // falla de disco o pedido mal formado
+} t_resultado_storage;
+
+const char* resultado_storage_to_string(t_resultado_storage resultado);
+
 //ESTRUCTURAS PLANIFICADOR
 
 

@@ -4,6 +4,7 @@
 #include "storage_global.h"
 #include "storage_to_planificador.h"
 #include "storage_fs.h"
+#include "storage_consola.h"
 #include <utils/conexion.h>
 #include <utils/paquete.h>
 #include <pthread.h>

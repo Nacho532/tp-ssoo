@@ -45,6 +45,10 @@ typedef enum {
     PEDIR_TAM_PAGINA,
     DESLOCKEAR_PAGINAS,
     LIBERAR_MEMORIA_PROCESO,
+    // Planificador <-> Storage (agregados al final para no correr los valores anteriores)
+    GUARDAR_CHECKPOINT,   // [len, nombre, tamanio, bytes]  -> OK | ERROR [t_resultado_storage]
+    CARGAR_CHECKPOINT,    // [len, nombre]                   -> OK [tamanio, bytes] | ERROR [t_resultado_storage]
+    ELIMINAR_CHECKPOINT,  // [len, nombre]                   -> OK | ERROR [t_resultado_storage]
 } t_operacion;
 
 

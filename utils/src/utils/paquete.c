@@ -174,6 +174,9 @@ const char* op_code_to_string(t_operacion op_code) {
         case PEDIR_TAM_PAGINA: return "PEDIR_TAM_PAGINA";
         case DESLOCKEAR_PAGINAS: return "DESLOCKEAR_PAGINAS";
         case LIBERAR_MEMORIA_PROCESO: return "LIBERAR_MEMORIA_PROCESO";
+        case GUARDAR_CHECKPOINT: return "GUARDAR_CHECKPOINT";
+        case CARGAR_CHECKPOINT: return "CARGAR_CHECKPOINT";
+        case ELIMINAR_CHECKPOINT: return "ELIMINAR_CHECKPOINT";
         default: return "UNKNOWN_OP_CODE";
     }
 }
