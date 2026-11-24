@@ -75,6 +75,6 @@ void set_registro(t_registros* regs, char* nombre, uint32_t valor);
 uint32_t resolver_valor(t_registros* registros, char* parametro);
 
 
-bool hay_interrupcion(int jid_actual);
+bool hay_interrupcion(int jid_actual, uint32_t rafaga_actual);
 
 #endif /* CORE_H_ */

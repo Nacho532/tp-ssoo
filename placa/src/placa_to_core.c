@@ -5,11 +5,6 @@ void atender_core(int socket_cliente, char* id_core) {
     log_info(logger, "## Módulo: Core %s", id_core);
     
     enviar_handshake(socket_cliente, "PLACA");
-    t_buffer* pedido_tamanio = buffer_create(sizeof(int32_t) + strlen(id_core) + 1);
-    int32_t id_length = (int32_t)strlen(id_core) + 1;
-    buffer_add_int32(pedido_tamanio, id_length);
-    buffer_add_string(pedido_tamanio, id_length, id_core);
-    enviar_paquete(crear_paquete(PEDIR_TAM_PAGINA, pedido_tamanio), socket_cliente);
 
     while (1) {
         t_paquete* paquete = recibir_paquete(socket_cliente);
@@ -20,7 +15,7 @@ void atender_core(int socket_cliente, char* id_core) {
             break;
         }
 
-        log_info(logger, "Paquete de prueba recibido del Core %s con OP_CODE: %s", id_core, op_code_to_string(paquete->codigo_operacion));
+        log_debug(logger, "Paquete recibido del Core %s con OP_CODE: %s", id_core, op_code_to_string(paquete->codigo_operacion));
         
         switch ((int)paquete->codigo_operacion) {
             case CONSULTA_MEMORIA_PROCESO: {
@@ -47,6 +42,13 @@ void atender_core(int socket_cliente, char* id_core) {
 
                 t_paquete* paquete_respuesta = crear_paquete(FETCH, buf_respuesta);
                 enviar_paquete(paquete_respuesta, socket_cliente);
+                break;
+            }
+            // Pedido: PEDIR_TAM_PAGINA [id_core] -> Respuesta: PEDIR_TAM_PAGINA [tam_pagina]
+            case PEDIR_TAM_PAGINA: {
+                t_buffer* respuesta = buffer_create(sizeof(int32_t));
+                buffer_add_int32(respuesta, config_get_int_value(config, "TAM_PAGINA"));
+                enviar_paquete(crear_paquete(PEDIR_TAM_PAGINA, respuesta), socket_cliente);
                 break;
             }
             case HANDSHAKE_CORE: {

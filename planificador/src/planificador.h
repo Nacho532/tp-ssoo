@@ -27,6 +27,7 @@ typedef struct {
     struct timespec ts_entrada_ready; // para calcular espera actual (HRRN)
     bool fue_desalojado_por_quantum; // para el round robin
     char* cpu_id;
+    uint32_t nro_rafaga; // se incrementa en cada DISPATCH; viaja en DISPATCH e INTERRUPT
 } t_pcb;
 
 typedef struct {
@@ -67,9 +68,10 @@ t_pcb* buscar_job_en_exec(int32_t jid);
 t_pcb* remover_job_de_exec(int32_t jid);
 
 void enviar_dispatch(t_cpu* cpu, t_pcb* job);
-void enviar_interrupt(t_cpu* cpu, t_pcb* job);
+void enviar_interrupt(t_cpu* cpu, int32_t jid, uint32_t nro_rafaga);
 typedef struct {
-    t_pcb* job;
+    int32_t jid;
+    uint32_t nro_rafaga;   // ráfaga a la que pertenece este quantum
     t_cpu* cpu;
     int32_t quantum_ms;
 } t_args_quantum;

@@ -42,6 +42,17 @@ typedef enum {
     FIN_JOB
 } t_motivo_devolucion;
 
+// Con motivo FIN_JOB el Core agrega [t_motivo_fin] después de los registros.
+typedef enum {
+    FIN_POR_EXIT,               // el Job ejecutó EXIT
+    FIN_POR_OUT_OF_MEMORY,      // ALLOC rechazado (sin lugar en el offload)
+    FIN_POR_ERROR_SYSCALL,      // INIT_JOB o FREE rechazados por el Planificador
+    FIN_POR_ERROR_MEMORIA,      // la Placa respondió ERROR a una lectura/escritura
+    FIN_POR_INSTRUCCION_INVALIDA
+} t_motivo_fin;
+
+const char* motivo_fin_to_string(t_motivo_fin motivo);
+
 //ESTRUCTURAS PLANIFICADOR
 
 

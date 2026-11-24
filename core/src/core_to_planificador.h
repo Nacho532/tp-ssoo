@@ -22,6 +22,7 @@ bool planificador_syscall_alloc(int socket, int jid, uint32_t tamanio, uint32_t*
 bool planificador_syscall_free(int socket, int jid, uint32_t dir_logica);
 
 t_buffer* armar_page_fault(uint32_t pagina);
+t_buffer* armar_fin_job(t_motivo_fin motivo);
 t_buffer* armar_syscall_memoria(t_syscall codigo, char* nombre, uint32_t tamanio, t_list* segmentos);
 t_buffer* armar_syscall_delete_checkpoint(char* nombre);
 

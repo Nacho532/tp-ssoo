@@ -138,6 +138,7 @@ t_pcb* crear_proceso(char* path) {
     job->rafaga_actual = NULL;
     job->fue_desalojado_por_quantum = false;
     job->cpu_id = NULL;
+    job->nro_rafaga = 0;
 
     log_info(logger, "## (%d) Se crea el Job - Estado: NEW", job->JID);
     return job;
@@ -292,24 +293,26 @@ t_pcb* remover_job_de_exec(int32_t jid) {
 
 
 
+// DISPATCH [jid, contexto (14 x uint32), nro_rafaga]
 void enviar_dispatch(t_cpu* cpu, t_pcb* job) {
-    log_info(logger, "envio a dispatch");
-    t_buffer* buf = buffer_create(sizeof(int32_t) + sizeof(t_contexto));
+    t_buffer* buf = buffer_create(sizeof(int32_t) * 2 + sizeof(t_contexto));
     buffer_add_int32(buf, job->JID);
     buffer_add(buf, job->contexto, sizeof(t_contexto));
+    buffer_add_int32(buf, (int32_t) job->nro_rafaga);
     t_paquete* paquete = crear_paquete(DISPATCH, buf);
-    log_info(logger, "paquete creado");
     enviar_paquete(paquete, cpu->socket_dispatch);
-    log_info(logger, "paquete enviado a dispatch");
+    log_debug(logger, "DISPATCH JID %d (ráfaga %u) a Core %s", job->JID, job->nro_rafaga, cpu->identificador);
 }
 
-void enviar_interrupt(t_cpu* cpu, t_pcb* job) {
+// INTERRUPT [jid, nro_rafaga]
+void enviar_interrupt(t_cpu* cpu, int32_t jid, uint32_t nro_rafaga) {
     if (cpu->socket_interrupt == -1) {
         log_warning(logger, "CPU %s sin socket interrupt.", cpu->identificador);
         return;
     }
-    t_buffer* buf = buffer_create(sizeof(int32_t));
-    buffer_add_int32(buf, job->JID);
+    t_buffer* buf = buffer_create(sizeof(int32_t) * 2);
+    buffer_add_int32(buf, jid);
+    buffer_add_int32(buf, (int32_t) nro_rafaga);
     t_paquete* paquete = crear_paquete(INTERRUPT, buf);
     enviar_paquete(paquete, cpu->socket_interrupt);
 }

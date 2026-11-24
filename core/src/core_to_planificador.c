@@ -149,6 +149,13 @@ t_buffer* armar_page_fault(uint32_t pagina) {
     return buffer;
 }
  
+// [motivo_fin]
+t_buffer* armar_fin_job(t_motivo_fin motivo) {
+    t_buffer* buffer = buffer_create(sizeof(int32_t));
+    buffer_add_int32(buffer, (int32_t) motivo);
+    return buffer;
+}
+
 // [codigo, (len, nombre) si nombre != NULL, tamanio_total, cant_segmentos, (df, tam) x cant]
 // LABEL y REPORT van sin nombre; LOAD_BATCH, SAVE_CHECKPOINT y LOAD_CHECKPOINT con nombre.
 t_buffer* armar_syscall_memoria(t_syscall codigo, char* nombre, uint32_t tamanio, t_list* segmentos) {

@@ -161,3 +161,14 @@ t_contexto desempaquetar_contexto(t_buffer* buffer) {
     return contexto;
 }
 
+
+const char* motivo_fin_to_string(t_motivo_fin motivo) {
+    switch (motivo) {
+        case FIN_POR_EXIT:                 return "SUCCESS";
+        case FIN_POR_OUT_OF_MEMORY:        return "OUT_OF_MEMORY";
+        case FIN_POR_ERROR_SYSCALL:        return "ERROR_SYSCALL";
+        case FIN_POR_ERROR_MEMORIA:        return "ERROR_MEMORIA";
+        case FIN_POR_INSTRUCCION_INVALIDA: return "INSTRUCCION_INVALIDA";
+        default:                           return "DESCONOCIDO";
+    }
+}

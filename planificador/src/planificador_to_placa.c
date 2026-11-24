@@ -111,7 +111,7 @@ bool placa_liberar_memoria(int32_t jid, uint32_t direccion_logica) {
         destruir_paquete(respuesta);
     }
 
-    destruir_paquete(pedido);
+    // enviar_paquete ya libera "pedido"
     return ok;
 }
 

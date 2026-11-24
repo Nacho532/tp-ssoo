@@ -93,6 +93,36 @@ void atender_planificador(int socket_cliente) {
                 enviar_paquete(crear_paquete(ok ? OK : ERROR, buffer_create(0)), socket_cliente);
                 break;
             }
+            // Servicios y checkpoints: mismo protocolo que con el Core
+            // READ_MEMORIA [jid, dir_fisica, tamanio] -> READ_MEMORIA [bytes] | ERROR
+            case READ_MEMORIA: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                uint32_t direccion = (uint32_t)buffer_read_int32(paquete->buffer);
+                int32_t tamanio = buffer_read_int32(paquete->buffer);
+                void* datos = malloc(tamanio > 0 ? (size_t)tamanio : 1);
+                bool ok = tamanio >= 0 && leer_memoria_fisica(jid, direccion, (uint32_t)tamanio, datos);
+                if (ok) {
+                    t_buffer* respuesta = buffer_create(tamanio);
+                    buffer_add(respuesta, datos, tamanio);
+                    enviar_paquete(crear_paquete(READ_MEMORIA, respuesta), socket_cliente);
+                } else {
+                    enviar_paquete(crear_paquete(ERROR, buffer_create(0)), socket_cliente);
+                }
+                free(datos);
+                break;
+            }
+            // WRITE_MEMORIA [jid, dir_fisica, tamanio, bytes] -> OK | ERROR
+            case WRITE_MEMORIA: {
+                int32_t jid = buffer_read_int32(paquete->buffer);
+                uint32_t direccion = (uint32_t)buffer_read_int32(paquete->buffer);
+                int32_t tamanio = buffer_read_int32(paquete->buffer);
+                void* datos = malloc(tamanio > 0 ? (size_t)tamanio : 1);
+                if (tamanio > 0) buffer_read(paquete->buffer, datos, tamanio);
+                bool ok = tamanio >= 0 && escribir_memoria_fisica(jid, direccion, (uint32_t)tamanio, datos);
+                enviar_paquete(crear_paquete(ok ? OK : ERROR, buffer_create(0)), socket_cliente);
+                free(datos);
+                break;
+            }
             default:
                 log_warning(logger, "Operación desconocida del Planificador con OP_CODE: %d", paquete->codigo_operacion);
                 break;

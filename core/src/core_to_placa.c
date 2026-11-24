@@ -94,9 +94,14 @@ char* fetch(int socket, int jid, uint32_t pc) {
 
 static t_paquete* recibir_respuesta_placa(int socket, t_operacion esperada) {
     t_paquete* respuesta = recibir_paquete(socket);
-    if (respuesta == NULL || respuesta->codigo_operacion != esperada) {
-        log_error(logger, "Respuesta inválida de la Placa (esperaba %d)", esperada);
-        if (respuesta != NULL) destruir_paquete(respuesta);
+    if (respuesta == NULL) {
+        log_error(logger, "Se perdió la conexión con la Placa (esperaba %s)", op_code_to_string(esperada));
+        return NULL;
+    }
+    if (respuesta->codigo_operacion != esperada) {
+        log_error(logger, "La Placa respondió %s (esperaba %s)",
+                  op_code_to_string(respuesta->codigo_operacion), op_code_to_string(esperada));
+        destruir_paquete(respuesta);
         return NULL;
     }
     return respuesta;
@@ -120,27 +125,26 @@ uint32_t placa_pedir_tam_pagina(int socket) {
  
 // Pedido:    CONSULTA_MARCO [jid, pagina]
 // Respuesta: CONSULTA_MARCO [marco]   (marco = -1 => Page Fault)
-bool placa_obtener_marco(int socket, int jid, uint32_t pagina, uint32_t* marco) {
+t_resultado_marco placa_obtener_marco(int socket, int jid, uint32_t pagina, uint32_t* marco) {
     t_buffer* buffer = buffer_create(sizeof(int32_t) * 2);
     buffer_add_int32(buffer, jid);
     buffer_add_int32(buffer, (int32_t) pagina);
     t_paquete* paquete = crear_paquete(CONSULTA_MARCO, buffer);
     enviar_paquete(paquete, socket);
-    
- 
+
     t_paquete* respuesta = recibir_respuesta_placa(socket, CONSULTA_MARCO);
-    if (respuesta == NULL) return false;
+    if (respuesta == NULL) return MARCO_ERROR;
     int32_t valor = buffer_read_int32(respuesta->buffer);
     destruir_paquete(respuesta);
- 
-    if (valor < 0) return false;
+
+    if (valor < 0) return MARCO_PAGE_FAULT;
     *marco = (uint32_t) valor;
-    return true;
+    return MARCO_OK;
 }
- 
+
 // Pedido:    READ_MEMORIA [jid, dir_fisica, tamanio]
 // Respuesta: READ_MEMORIA [<tamanio bytes crudos>]
-void placa_leer(int socket, int jid, uint32_t dir_fisica, uint32_t tamanio, void* destino) {
+bool placa_leer(int socket, int jid, uint32_t dir_fisica, uint32_t tamanio, void* destino) {
     t_buffer* buffer = buffer_create(sizeof(int32_t) * 3);
     buffer_add_int32(buffer, jid);
     buffer_add_int32(buffer, (int32_t) dir_fisica);
@@ -150,14 +154,20 @@ void placa_leer(int socket, int jid, uint32_t dir_fisica, uint32_t tamanio, void
     
  
     t_paquete* respuesta = recibir_respuesta_placa(socket, READ_MEMORIA);
-    if (respuesta == NULL) return;
-    memcpy(destino, respuesta->buffer->stream + respuesta->buffer->offset, tamanio);
+    if (respuesta == NULL) return false;
+    if (respuesta->buffer->size < (int32_t) tamanio) {
+        log_error(logger, "La Placa devolvió %d bytes (se pidieron %u)", respuesta->buffer->size, tamanio);
+        destruir_paquete(respuesta);
+        return false;
+    }
+    memcpy(destino, respuesta->buffer->stream, tamanio);
     destruir_paquete(respuesta);
+    return true;
 }
  
 // Pedido:    WRITE_MEMORIA [jid, dir_fisica, tamanio, <tamanio bytes crudos>]
 // Respuesta: OK
-void placa_escribir(int socket, int jid, uint32_t dir_fisica, uint32_t tamanio, void* origen) {
+bool placa_escribir(int socket, int jid, uint32_t dir_fisica, uint32_t tamanio, void* origen) {
     t_buffer* buffer = buffer_create(sizeof(int32_t) * 3 + tamanio);
     buffer_add_int32(buffer, jid);
     buffer_add_int32(buffer, (int32_t) dir_fisica);
@@ -166,22 +176,24 @@ void placa_escribir(int socket, int jid, uint32_t dir_fisica, uint32_t tamanio, 
     buffer->offset += tamanio;
     t_paquete* paquete = crear_paquete(WRITE_MEMORIA, buffer);
     enviar_paquete(paquete, socket);
-    
- 
+
     t_paquete* respuesta = recibir_respuesta_placa(socket, OK);
-    if (respuesta != NULL) destruir_paquete(respuesta);
+    if (respuesta == NULL) return false;
+    destruir_paquete(respuesta);
+    return true;
 }
  
 // Pedido:    DESLOCKEAR_PAGINAS [jid]
 // Respuesta: OK
-void placa_deslockear(int socket, int jid) {
+bool placa_deslockear(int socket, int jid) {
     t_buffer* buffer = buffer_create(sizeof(int32_t));
     buffer_add_int32(buffer, jid);
     t_paquete* paquete = crear_paquete(DESLOCKEAR_PAGINAS, buffer);
     enviar_paquete(paquete, socket);
-    
- 
+
     t_paquete* respuesta = recibir_respuesta_placa(socket, OK);
-    if (respuesta != NULL) destruir_paquete(respuesta);
+    if (respuesta == NULL) return false;
+    destruir_paquete(respuesta);
+    return true;
 }
 

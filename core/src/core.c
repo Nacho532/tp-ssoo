@@ -1,7 +1,10 @@
 #include "core.h"
 
+// Última interrupción recibida: se identifica por JID + número de ráfaga, para que una
+// interrupción atrasada de una ráfaga anterior del mismo Job no desaloje a la actual.
 pthread_mutex_t mutex_interrupciones = PTHREAD_MUTEX_INITIALIZER;
 int jid_interrumpido = -1;
+uint32_t rafaga_interrumpida = 0;
 
 static t_resultado_execute resultado_continuar(void) {
     t_resultado_execute r = { .sigue_ejecutando = true, .modifico_pc = false, .cede_paginas = false,
@@ -19,6 +22,16 @@ static t_resultado_execute resultado_devolver(t_motivo_devolucion motivo, t_buff
  
 static t_resultado_execute resultado_page_fault(uint32_t pagina) {
     return resultado_devolver(PAGE_FAULT, armar_page_fault(pagina));
+}
+
+static t_resultado_execute resultado_fin(t_motivo_fin motivo) {
+    return resultado_devolver(FIN_JOB, armar_fin_job(motivo));
+}
+
+// Page Fault y error de la Placa devuelven el Job; MMU_OK sigue
+static t_resultado_execute resultado_mmu(t_resultado_mmu r, uint32_t pagina_fault) {
+    if (r == MMU_PAGE_FAULT) return resultado_page_fault(pagina_fault);
+    return resultado_fin(FIN_POR_ERROR_MEMORIA);
 }
 
 
@@ -87,14 +100,12 @@ int main(int argc, char* argv[]) {
             break;
         }
 
-        int jid_actual= buffer_read_int32(paquete_planificador->buffer);
+        // DISPATCH [jid, registros (14 x uint32), nro_rafaga]
+        int jid_actual = buffer_read_int32(paquete_planificador->buffer);
         t_registros* registros = desempaquetar_registros(paquete_planificador->buffer);
+        uint32_t rafaga_actual = (uint32_t) buffer_read_int32(paquete_planificador->buffer);
         destruir_paquete(paquete_planificador);
-        
-        pthread_mutex_lock(&mutex_interrupciones);     
-        jid_interrumpido = -1;                          
-        pthread_mutex_unlock(&mutex_interrupciones);
-        
+
         log_info(logger, "## JID: %d - Comienza ejecución", jid_actual);
 
         t_resultado_execute resultado = resultado_continuar();
@@ -128,8 +139,7 @@ int main(int argc, char* argv[]) {
             en_ejecucion = resultado.sigue_ejecutando;
 
             // CHECK INTERRUPT
-            if (en_ejecucion && hay_interrupcion(jid_actual)) {
-                log_info(logger, "## Interrupción recibida");
+            if (en_ejecucion && hay_interrupcion(jid_actual, rafaga_actual)) {
                 resultado.motivo = INTERRUPCION;
                 en_ejecucion = false;
             }
@@ -270,15 +280,16 @@ static const char* nombre_instruccion(t_codigo_instruccion codigo) {
         default:                   return "DESCONOCIDA";
     }
 }
-static bool traducir_operandos(int jid, t_registros* registros, t_instruccion* instruccion,
-                               t_list* segmentos[3], uint32_t* pagina_fault) {
+// Traduce los 3 operandos antes de tocar memoria o registros
+static t_resultado_mmu traducir_operandos(int jid, t_registros* registros, t_instruccion* instruccion,
+                                          t_list* segmentos[3], uint32_t* pagina_fault) {
     char* parametros[3] = { instruccion->parametro1, instruccion->parametro2, instruccion->parametro3 };
     for (int i = 0; i < 3; i++) {
         uint32_t dir_logica = get_registro(registros, parametros[i]);
-        if (!mmu_traducir(jid, dir_logica, sizeof(uint32_t), segmentos[i], pagina_fault))
-            return false;
+        t_resultado_mmu r = mmu_traducir(jid, dir_logica, sizeof(uint32_t), segmentos[i], pagina_fault);
+        if (r != MMU_OK) return r;
     }
-    return true;
+    return MMU_OK;
 }
 static void destruir_operandos(t_list* segmentos[3]) {
     for (int i = 0; i < 3; i++)
@@ -293,13 +304,17 @@ static t_resultado_execute ejecutar_forward_backward(t_instruccion* instruccion,
     t_list* segmentos[3] = { list_create(), list_create(), list_create() };
     uint32_t pagina_fault;
 
-    if (!traducir_operandos(jid, registros, instruccion, segmentos, &pagina_fault)) {
+    t_resultado_mmu r = traducir_operandos(jid, registros, instruccion, segmentos, &pagina_fault);
+    if (r != MMU_OK) {
         destruir_operandos(segmentos);
-        return resultado_page_fault(pagina_fault);
+        return resultado_mmu(r, pagina_fault);
     }
 
-    mmu_leer(jid, segmentos[0], &registros->E1);
-    mmu_leer(jid, segmentos[1], &registros->E2);
+    if (!mmu_leer(jid, segmentos[0], &registros->E1) ||
+        !mmu_leer(jid, segmentos[1], &registros->E2)) {
+        destruir_operandos(segmentos);
+        return resultado_fin(FIN_POR_ERROR_MEMORIA);
+    }
 
     uint32_t acumulador = get_registro(registros, instruccion->parametro4);
     uint32_t producto = registros->E1 * registros->E2;
@@ -307,39 +322,43 @@ static t_resultado_execute ejecutar_forward_backward(t_instruccion* instruccion,
     set_registro(registros, instruccion->parametro4, acumulador);
 
     registros->E3 = acumulador;
-    mmu_escribir(jid, segmentos[2], &registros->E3);
+    bool escribio = mmu_escribir(jid, segmentos[2], &registros->E3);
 
     destruir_operandos(segmentos);
-    return resultado_continuar();
+    return escribio ? resultado_continuar() : resultado_fin(FIN_POR_ERROR_MEMORIA);
 }
 // UPDATE: E2 = (E2 + E1) / 2 ; E3 = E3 - E2
 static t_resultado_execute ejecutar_update(t_instruccion* instruccion, t_registros* registros, int jid) {
     t_list* segmentos[3] = { list_create(), list_create(), list_create() };
     uint32_t pagina_fault;
 
-    if (!traducir_operandos(jid, registros, instruccion, segmentos, &pagina_fault)) {
+    t_resultado_mmu r = traducir_operandos(jid, registros, instruccion, segmentos, &pagina_fault);
+    if (r != MMU_OK) {
         destruir_operandos(segmentos);
-        return resultado_page_fault(pagina_fault);
+        return resultado_mmu(r, pagina_fault);
     }
 
-    mmu_leer(jid, segmentos[0], &registros->E1);
-    mmu_leer(jid, segmentos[1], &registros->E2);
-    mmu_leer(jid, segmentos[2], &registros->E3);
+    if (!mmu_leer(jid, segmentos[0], &registros->E1) ||
+        !mmu_leer(jid, segmentos[1], &registros->E2) ||
+        !mmu_leer(jid, segmentos[2], &registros->E3)) {
+        destruir_operandos(segmentos);
+        return resultado_fin(FIN_POR_ERROR_MEMORIA);
+    }
 
     registros->E2 = (registros->E2 + registros->E1) / 2;
     registros->E3 = registros->E3 - registros->E2;
 
-    mmu_escribir(jid, segmentos[1], &registros->E2);
-    mmu_escribir(jid, segmentos[2], &registros->E3);
+    bool escribio = mmu_escribir(jid, segmentos[1], &registros->E2) &&
+                    mmu_escribir(jid, segmentos[2], &registros->E3);
 
     destruir_operandos(segmentos);
-    return resultado_continuar();
+    return escribio ? resultado_continuar() : resultado_fin(FIN_POR_ERROR_MEMORIA);
 }
 
 /* =============================== SYSCALL ============================================================================================= */
 static t_resultado_execute syscall_init_job(t_instruccion* instruccion, int jid) {
     if (!planificador_syscall_init_job(socket_planificador, jid, instruccion->parametro1))
-        return resultado_devolver(FIN_JOB, NULL);
+        return resultado_fin(FIN_POR_ERROR_SYSCALL);
     return resultado_continuar();
 }
 
@@ -347,7 +366,7 @@ static t_resultado_execute syscall_alloc(t_instruccion* instruccion, t_registros
     uint32_t tamanio = resolver_valor(registros, instruccion->parametro2);
     uint32_t dir_logica;
     if (!planificador_syscall_alloc(socket_planificador, jid, tamanio, &dir_logica))
-        return resultado_devolver(FIN_JOB, NULL);
+        return resultado_fin(FIN_POR_OUT_OF_MEMORY);
     set_registro(registros, instruccion->parametro1, dir_logica);
     return resultado_continuar();
 }
@@ -355,7 +374,7 @@ static t_resultado_execute syscall_alloc(t_instruccion* instruccion, t_registros
 static t_resultado_execute syscall_free(t_instruccion* instruccion, t_registros* registros, int jid) {
     uint32_t dir_logica = get_registro(registros, instruccion->parametro1);
     if (!planificador_syscall_free(socket_planificador, jid, dir_logica))
-        return resultado_devolver(FIN_JOB, NULL);
+        return resultado_fin(FIN_POR_ERROR_SYSCALL);
     return resultado_continuar();
 }
 static t_resultado_execute syscall_memoria(int jid, t_registros* registros, t_syscall codigo,
@@ -366,8 +385,9 @@ static t_resultado_execute syscall_memoria(int jid, t_registros* registros, t_sy
     uint32_t pagina_fault;
     t_resultado_execute resultado;
 
-    if (!mmu_traducir(jid, dir_logica, tamanio, segmentos, &pagina_fault)) {
-        resultado = resultado_page_fault(pagina_fault);
+    t_resultado_mmu r = mmu_traducir(jid, dir_logica, tamanio, segmentos, &pagina_fault);
+    if (r != MMU_OK) {
+        resultado = resultado_mmu(r, pagina_fault);
     } else {
         resultado = resultado_devolver(SYSCALL_BLOQUEANTE,
                                        armar_syscall_memoria(codigo, nombre, tamanio, segmentos));
@@ -470,11 +490,11 @@ t_resultado_execute execute(t_instruccion* instruccion, t_registros* registros, 
             return resultado_devolver(SYSCALL_BLOQUEANTE, armar_syscall_delete_checkpoint(instruccion->parametro1));
  
         case OP_EXIT:
-            return resultado_devolver(FIN_JOB, NULL);
+            return resultado_fin(FIN_POR_EXIT);
  
         default:
             log_error(logger, "## JID: %d - Instrucción desconocida", jid);
-            return resultado_devolver(FIN_JOB, NULL);
+            return resultado_fin(FIN_POR_INSTRUCCION_INVALIDA);
     } 
     return resultado;
 }
@@ -533,41 +553,47 @@ uint32_t resolver_valor(t_registros* registros, char* parametro) {
 
 /* ============================= Interrupciones ==================================================================================================================== */
 
+// INTERRUPT [jid, nro_rafaga]
 void* escuchar_interrupciones(void* args) {
     int socket_interrupcion = *(int*)args;
-    
+
     while (1) {
         t_paquete* paquete = recibir_paquete(socket_interrupcion);
         if (paquete == NULL) {
             log_warning(logger, "Canal de interrupciones desconectado");
             break;
         }
-        
+        if (paquete->codigo_operacion != INTERRUPT) {
+            log_warning(logger, "Operación inesperada en el canal de interrupciones: %s",
+                        op_code_to_string(paquete->codigo_operacion));
+            destruir_paquete(paquete);
+            continue;
+        }
+
         int jid_recibido = buffer_read_int32(paquete->buffer);
-        
+        uint32_t rafaga_recibida = (uint32_t) buffer_read_int32(paquete->buffer);
+        destruir_paquete(paquete);
+
+        log_info(logger, "## Interrupción recibida");
+
         pthread_mutex_lock(&mutex_interrupciones);
         jid_interrumpido = jid_recibido;
+        rafaga_interrumpida = rafaga_recibida;
         pthread_mutex_unlock(&mutex_interrupciones);
-        
-        destruir_paquete(paquete);
     }
     return NULL;
 }
 
-bool hay_interrupcion(int jid_actual) {
+bool hay_interrupcion(int jid_actual, uint32_t rafaga_actual) {
     bool hay = false;
     pthread_mutex_lock(&mutex_interrupciones);
-    
-    if (jid_interrumpido == jid_actual) {
+    if (jid_interrumpido == jid_actual && rafaga_interrumpida == rafaga_actual) {
         hay = true;
         jid_interrumpido = -1;
     }
-    
     pthread_mutex_unlock(&mutex_interrupciones);
     return hay;
 }
-
-
 
 void liberar_instruccion(t_instruccion* instruccion) {
     free(instruccion->parametro1);

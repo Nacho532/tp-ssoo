@@ -22,12 +22,17 @@ void despachar_job(t_cpu* cpu) {
     t_pcb* job = list_remove(cola_ready, 0);
     sem_post(&mutex_ready);
 
+    // Antes de pasarlo a EXEC: así ningún hilo de quantum lo ve con el número viejo
+    job->nro_rafaga++;
     pasar_a_exec(job);
 
     cpu->ocupada = true;
     cpu->jid_ejecutando = job->JID;
     job->cpu_id = strdup(cpu->identificador);
 
+    // Copias locales: después del DISPATCH el Job puede volver y cambiar (o liberarse) en otro hilo
+    int32_t jid = job->JID;
+    uint32_t nro_rafaga = job->nro_rafaga;
     enviar_dispatch(cpu, job);
 
     //si el algoritmo es RR, lanzo el hilo del quantum
@@ -35,7 +40,8 @@ void despachar_job(t_cpu* cpu) {
     if (string_equals_ignore_case(algoritmo, "RR")) {
         int32_t quantum_ms = config_get_int_value(config, "RR_QUANTUM");
         t_args_quantum* args = malloc(sizeof(t_args_quantum));
-        args->job = job;
+        args->jid = jid;
+        args->nro_rafaga = nro_rafaga;
         args->cpu = cpu;
         args->quantum_ms = quantum_ms;
         pthread_t th_quantum;
@@ -85,21 +91,25 @@ void planificar_rr_corto_plazo(void) {
 
 void* controlar_quantum(void* arg) {
     t_args_quantum* args = (t_args_quantum*)arg;
-    t_pcb* job = args->job;
+    int32_t jid = args->jid;
+    uint32_t nro_rafaga = args->nro_rafaga;
     t_cpu* cpu = args->cpu;
     int32_t quantum_ms = args->quantum_ms;
     free(args);
 
-    usleep(quantum_ms * 1000);   // usleep usa nano segundos,, por eso lo multipilico por mil, el quantum viene een milisegs
+    usleep(quantum_ms * 1000);   // usleep recibe microsegundos y el quantum viene en milisegundos
 
+    // Solo se interrumpe si el Job sigue en EXEC en la MISMA ráfaga: si se bloqueó y
+    // volvió a EXEC antes de que venza este timer, la ráfaga nueva tiene su propio quantum.
     sem_wait(&mutex_exec);
-    bool sigue = (buscar_job_en_exec(job->JID) != NULL);
+    t_pcb* job = buscar_job_en_exec(jid);
+    bool sigue = (job != NULL && job->nro_rafaga == nro_rafaga);
     sem_post(&mutex_exec);
 
     if (!sigue) return NULL;
 
-    log_info(logger, "## (%d) - Desalojado por fin de quantum", job->JID);
-    enviar_interrupt(cpu, job);
+    // El log "Desalojado por fin de quantum" se emite al recibir el contexto con motivo INTERRUPCION
+    enviar_interrupt(cpu, jid, nro_rafaga);
     return NULL;
 }
 

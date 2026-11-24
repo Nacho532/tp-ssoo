@@ -340,6 +340,7 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
 
             switch (motivo) {
                 case INTERRUPCION:
+                    log_info(logger, "## (%d) - Desalojado por fin de quantum", jid);
                     pasar_a_ready(job);
                     break;
 
