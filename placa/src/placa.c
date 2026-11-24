@@ -4,11 +4,12 @@ static void* atender_consola(void* unused) {
     (void)unused;
     char comando[32];
     while (fgets(comando, sizeof(comando), stdin) != NULL) {
-        char* comando_limpio = comando;
+        char* comando_limpio = string_duplicate(comando);
         string_trim(&comando_limpio);
         if (string_equals_ignore_case(comando_limpio, "INFO")) imprimir_info_memoria();
         else if (string_equals_ignore_case(comando_limpio, "TLS")) imprimir_tls_memoria();
         else if (!string_is_empty(comando_limpio)) log_warning(logger, "Comando local desconocido: %s", comando_limpio);
+        free(comando_limpio);
     }
     return NULL;
 }
@@ -43,7 +44,11 @@ int main(int argc, char* argv[]) {
     char* path_config = argv[1];
 
     iniciar_logger_config(path_config);
-    inicializar_estructuras_placa();
+    if (!inicializar_estructuras_placa()) {
+        log_error(logger, "No se pudieron inicializar las estructuras de Placa");
+        finalizar_placa();
+        return EXIT_FAILURE;
+    }
     log_info(logger, "Iniciando modulo Placa...");
 
     pthread_t hilo_consola;

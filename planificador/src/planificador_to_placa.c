@@ -77,6 +77,7 @@ bool placa_escribir_memoria(int32_t jid, uint32_t direccion_fisica,uint32_t tama
     t_paquete* respuesta = recibir_paquete(socket_placa);
     sem_post(&mutex_placa);
     bool ok = respuesta != NULL && respuesta->codigo_operacion == OK;
+    if (respuesta != NULL) destruir_paquete(respuesta);
     return ok;
 }
 

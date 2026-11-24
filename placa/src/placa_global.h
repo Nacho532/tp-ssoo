@@ -19,6 +19,7 @@ typedef struct {
     bool asignada;
     bool modificada;
     bool lockeada;
+    bool referenciada;
     uint64_t ultimo_acceso;
     uint32_t pagina_offload;
 } t_pagina_placa;
@@ -34,7 +35,6 @@ typedef struct {
     t_list* paginas;
     t_list* reservas;
     uint32_t proxima_direccion;
-    uint32_t proximo_offload;
 } t_job_placa;
 
 typedef struct {
@@ -59,9 +59,9 @@ extern uint32_t cantidad_marcos_placa;
 extern pthread_mutex_t mutex_memoria_placa;
 
 void iniciar_logger_config(char* path_config);
-void inicializar_estructuras_placa(void);
+bool inicializar_estructuras_placa(void);
 void finalizar_placa(void);
-void inicializar_memoria_placa(void);
+bool inicializar_memoria_placa(void);
 void finalizar_memoria_placa(void);
 void destruir_job_placa(void* elemento);
 

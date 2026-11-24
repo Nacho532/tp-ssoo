@@ -24,16 +24,18 @@ void atender_planificador(int socket_cliente) {
                 int32_t length = buffer_read_int32(paquete->buffer);
                 char* path = buffer_read_string(paquete->buffer, &length);
    
-            
-                log_info(logger, "ANTES MEM (Path recibido: %s)", path);
-                crear_memoria_instrucciones_job(jid, path);
                 if (!crear_job_memoria(jid)) {
                     free(path);
                     enviar_paquete(crear_paquete(ERROR, buffer_create(0)), socket_cliente);
                     break;
                 }
+                if (!crear_memoria_instrucciones_job(jid, path)) {
+                    terminar_job_memoria(jid);
+                    free(path);
+                    enviar_paquete(crear_paquete(ERROR, buffer_create(0)), socket_cliente);
+                    break;
+                }
                 free(path);
-                log_info(logger, "DESPUES MEM");
 
                 // Responde OK al Planificador
                 t_buffer* buf_respuesta = buffer_create(1);
@@ -99,8 +101,9 @@ void atender_planificador(int socket_cliente) {
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 uint32_t direccion = (uint32_t)buffer_read_int32(paquete->buffer);
                 int32_t tamanio = buffer_read_int32(paquete->buffer);
-                void* datos = malloc(tamanio > 0 ? (size_t)tamanio : 1);
-                bool ok = tamanio >= 0 && leer_memoria_fisica(jid, direccion, (uint32_t)tamanio, datos);
+                void* datos = tamanio >= 0 ? malloc(tamanio > 0 ? (size_t)tamanio : 1) : NULL;
+                bool ok = datos != NULL &&
+                    leer_memoria_fisica(jid, direccion, (uint32_t)tamanio, datos);
                 if (ok) {
                     t_buffer* respuesta = buffer_create(tamanio);
                     buffer_add(respuesta, datos, tamanio);
@@ -116,9 +119,12 @@ void atender_planificador(int socket_cliente) {
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 uint32_t direccion = (uint32_t)buffer_read_int32(paquete->buffer);
                 int32_t tamanio = buffer_read_int32(paquete->buffer);
-                void* datos = malloc(tamanio > 0 ? (size_t)tamanio : 1);
-                if (tamanio > 0) buffer_read(paquete->buffer, datos, tamanio);
-                bool ok = tamanio >= 0 && escribir_memoria_fisica(jid, direccion, (uint32_t)tamanio, datos);
+                bool rango_valido = tamanio >= 0 &&
+                    (uint32_t)tamanio <= (uint32_t)(paquete->buffer->size - paquete->buffer->offset);
+                void* datos = rango_valido ? malloc(tamanio > 0 ? (size_t)tamanio : 1) : NULL;
+                if (datos != NULL && tamanio > 0) buffer_read(paquete->buffer, datos, tamanio);
+                bool ok = datos != NULL &&
+                    escribir_memoria_fisica(jid, direccion, (uint32_t)tamanio, datos);
                 enviar_paquete(crear_paquete(ok ? OK : ERROR, buffer_create(0)), socket_cliente);
                 free(datos);
                 break;

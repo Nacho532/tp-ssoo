@@ -21,10 +21,12 @@ void iniciar_logger_config(char* path_config) {
     logger = log_create("placa.log", "PLACA", true, lvl);
 }
 
-void inicializar_estructuras_placa(void) {
+bool inicializar_estructuras_placa(void) {
     memoria_instrucciones = dictionary_create();
     jobs_placa = dictionary_create();
-    inicializar_memoria_placa();
+    return memoria_instrucciones != NULL &&
+           jobs_placa != NULL &&
+           inicializar_memoria_placa();
 }
 
 void finalizar_placa(void) {
