@@ -1,4 +1,5 @@
 #include "planificador.h"
+#include <unistd.h>
 #include "loader_service.h"
 #include "labeler_service.h"
 #include "logger_service.h"
@@ -52,8 +53,7 @@ int main(int argc, char* argv[]) {
     //job inicial
     crear_y_encolar_job_inicial(path_job_inicial);
 
-    //esperar tecla para salir y finalizar
-    getchar();
+    while (1) pause();
 
     inicio_modulo = false;
     finalizar_planificador();
@@ -211,6 +211,14 @@ void pasar_a_blocked(t_pcb* job) {
 
 void pasar_a_exit(t_pcb* job) {
     STATE anterior = job->estado_actual;
+
+    // Si salía de BLOCKED hay que sacarlo de la cola, o seguiría ocupando un lugar de multiprogramación.
+    if (anterior == BLOCKED) {
+        sem_wait(&mutex_blocked);
+        list_remove_element(cola_blocked, job);
+        sem_post(&mutex_blocked);
+    }
+
     job->estado_actual = EXIT;  
 
     log_info(logger, "## (%d) Pasa del estado %s al estado EXIT", job->JID, estado_to_string(anterior));
@@ -224,6 +232,9 @@ void pasar_a_exit(t_pcb* job) {
         temporal_destroy(job->rafaga_actual);
         job->rafaga_actual = NULL;
     }
+
+    // Se liberó un lugar de multiprogramación: despertar al largo plazo para que ingrese Jobs de NEW.
+    sem_post(&sem_largo_plazo);
 }
 
 

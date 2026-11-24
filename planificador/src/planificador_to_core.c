@@ -184,8 +184,10 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
 
             cpu->ocupada = false;
             cpu->jid_ejecutando = -1;
-            quitar_cpu_de_lista(cpu);
         }
+
+        // El Core se elimina siempre, aunque estuviera ocioso.
+        quitar_cpu_de_lista(cpu);
 
         return false;
     }
@@ -361,13 +363,23 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
                     t_paquete* respuesta_placa = recibir_paquete(socket_placa);
                     sem_post(&mutex_placa);
 
-                    if (respuesta_placa != NULL && respuesta_placa->codigo_operacion == OK){
+                    // La Placa responde LEER_PAGINA_COMPLETA con un bool (éxito de la carga).
+                    bool pagina_cargada = false;
+                    if (respuesta_placa != NULL) {
+                        if (respuesta_placa->codigo_operacion == LEER_PAGINA_COMPLETA &&
+                            respuesta_placa->buffer->size >= (int32_t)sizeof(bool)) {
+                            pagina_cargada = buffer_read_bool(respuesta_placa->buffer);
+                        }
+                        destruir_paquete(respuesta_placa);
+                    }
+
+                    if (pagina_cargada) {
                         pasar_a_ready(job);
                     } else {
+                        log_error(logger, "## (%d) La Placa no pudo cargar la página %u", jid, numero_pagina);
                         pasar_a_exit(job);
                         sem_post(&sem_corto_plazo);
                     }
-                    destruir_paquete(respuesta_placa);    
                     break;
                 }
 
