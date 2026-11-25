@@ -47,8 +47,10 @@ static bool leer_caracteres(uint32_t cantidad, char* destino) {
         int listo = poll(&entrada, 1, 250);
         if (listo == 0 || (listo < 0 && errno == EINTR)) continue;
         if (listo < 0 || !(entrada.revents & (POLLIN | POLLHUP))) return false;
-        int c = getchar();
-        if (c == EOF)
+        unsigned char c;
+        ssize_t bytes_leidos = read(STDIN_FILENO, &c, 1);
+        if (bytes_leidos < 0 && errno == EINTR) continue;
+        if (bytes_leidos != 1)
             return false;
         if (c == '\n' || c == '\r') //enter separa lineas no cuenta como dato del pedido.
             continue;
