@@ -79,17 +79,46 @@ static void* atender_page_fault(void* arg) {
     return NULL;
 }
 
+static void* atender_core_dispatch(void* arg) {
+    agregar_cpu_dispatch(arg);
+    return NULL;
+}
+
+static void* atender_core_interrupt(void* arg) {
+    agregar_cpu_interrupt(arg);
+    return NULL;
+}
+
 void* administrar_cpus_dispatch(void* arg) {
+    (void)arg;
     while (inicio_modulo) {
+        if (cierre_solicitado()) break;
         int32_t* socket_cpu = malloc(sizeof(int32_t));
+        if (socket_cpu == NULL) {
+            log_error(logger, "No se pudo reservar el argumento para aceptar un Core DISPATCH");
+            continue;
+        }
         *socket_cpu = esperar_cliente(fd_escucha_dispatch);
         if (*socket_cpu == -1) {
             free(socket_cpu);
             continue;
         }
-        pthread_t th;
-        pthread_create(&th, NULL, (void*)agregar_cpu_dispatch, socket_cpu);
-        pthread_detach(th);
+        if (!inicio_modulo || cierre_solicitado()) {
+            liberar_conexion(*socket_cpu);
+            free(socket_cpu);
+            break;
+        }
+        if (!registrar_socket_controlado(*socket_cpu)) {
+            log_error(logger, "No se pudo registrar el socket DISPATCH del Core");
+            liberar_conexion(*socket_cpu);
+            free(socket_cpu);
+            continue;
+        }
+        if (!crear_hilo_controlado(atender_core_dispatch, socket_cpu)) {
+            log_error(logger, "No se pudo crear el hilo DISPATCH del Core");
+            liberar_conexion(*socket_cpu);
+            free(socket_cpu);
+        }
     }
     return NULL;
 }
@@ -146,20 +175,40 @@ void agregar_cpu_dispatch(int32_t* socket_ptr) {
             break; 
         }
     }
-
+    free(cpu->identificador);
+    free(cpu);
 }
 
 void* administrar_cpus_interrupt(void* arg) {
+    (void)arg;
     while (inicio_modulo) {
+        if (cierre_solicitado()) break;
         int32_t* socket_cpu = malloc(sizeof(int32_t));
+        if (socket_cpu == NULL) {
+            log_error(logger, "No se pudo reservar el argumento para aceptar un Core INTERRUPT");
+            continue;
+        }
         *socket_cpu = esperar_cliente(fd_escucha_interrupt);
         if (*socket_cpu == -1) {
             free(socket_cpu);
             continue;
         }
-        pthread_t th;
-        pthread_create(&th, NULL, (void*)agregar_cpu_interrupt, socket_cpu);
-        pthread_detach(th);
+        if (!inicio_modulo || cierre_solicitado()) {
+            liberar_conexion(*socket_cpu);
+            free(socket_cpu);
+            break;
+        }
+        if (!registrar_socket_controlado(*socket_cpu)) {
+            log_error(logger, "No se pudo registrar el socket INTERRUPT del Core");
+            liberar_conexion(*socket_cpu);
+            free(socket_cpu);
+            continue;
+        }
+        if (!crear_hilo_controlado(atender_core_interrupt, socket_cpu)) {
+            log_error(logger, "No se pudo crear el hilo INTERRUPT del Core");
+            liberar_conexion(*socket_cpu);
+            free(socket_cpu);
+        }
     }
     return NULL;
 }
@@ -182,10 +231,12 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
 
     log_info(logger, "## Módulo: Core %s (Canal Interrupt)", identificador);
 
+    bool asociado = false;
     sem_wait(&mutex_cpu_list);
     t_cpu* cpu = buscar_cpu_por_id(identificador);
     if (cpu != NULL) {
         cpu->socket_interrupt = socket;
+        asociado = true;
         log_debug(logger, "CPU INTERRUPT registrada: %s (fd=%d)", identificador, socket);
     } else {
         log_warning(logger, "Interrupt de %s llegó antes que dispatch.", identificador);
@@ -193,13 +244,15 @@ void agregar_cpu_interrupt(int32_t* socket_ptr) {
     sem_post(&mutex_cpu_list);
 
     free(identificador);
+    if (!asociado) liberar_conexion(socket);
 }
 
 bool atender_respuesta_cpu(t_cpu* cpu) {
     t_paquete* paquete = recibir_paquete(cpu->socket_dispatch);
 
     if (paquete == NULL) {
-        log_warning(logger, "CORE: %s Desconectado.", cpu->identificador);
+        if (inicio_modulo)
+            log_warning(logger, "CORE: %s Desconectado.", cpu->identificador);
 
         // El Core se elimina siempre, aunque estuviera ocioso
         sem_wait(&mutex_cpu_list);
@@ -209,7 +262,7 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
         list_remove_element(cpu_list, cpu);
         sem_post(&mutex_cpu_list);
 
-        if (jid != -1) {
+        if (jid != -1 && inicio_modulo) {
             sem_wait(&mutex_exec);
             t_pcb* job = remover_job_de_exec(jid);
             sem_post(&mutex_exec);
@@ -233,6 +286,13 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
                 pasar_a_ready(job);
             }
         }
+
+        int socket_dispatch = cpu->socket_dispatch;
+        int socket_interrupt = cpu->socket_interrupt;
+        cpu->socket_dispatch = -1;
+        cpu->socket_interrupt = -1;
+        if (socket_dispatch != -1) liberar_conexion(socket_dispatch);
+        if (socket_interrupt != -1) liberar_conexion(socket_interrupt);
 
         return false;
     }
@@ -373,14 +433,20 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
 
                 case PAGE_FAULT: {
                     t_args_page_fault* args = malloc(sizeof(t_args_page_fault));
+                    if (args == NULL) {
+                        pasar_a_exit(job, "ERROR_PAGE_FAULT");
+                        break;
+                    }
                     args->job = job;
                     args->pagina = (uint32_t)buffer_read_int32(paquete->buffer);
                     job->estadisticas->cantidad_page_faults++;
                     pasar_a_blocked(job);
 
-                    pthread_t hilo_page_fault;
-                    pthread_create(&hilo_page_fault, NULL, atender_page_fault, args);
-                    pthread_detach(hilo_page_fault);
+                    if (!crear_hilo_controlado(atender_page_fault, args)) {
+                        log_error(logger, "No se pudo iniciar el hilo para cargar la página");
+                        free(args);
+                        pasar_a_exit(job, "ERROR_PAGE_FAULT");
+                    }
                     break;
                 }
 
@@ -443,5 +509,3 @@ bool atender_respuesta_cpu(t_cpu* cpu) {
     destruir_paquete(paquete);
     return true;
 }
-
-

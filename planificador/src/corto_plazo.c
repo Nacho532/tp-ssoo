@@ -40,18 +40,25 @@ void despachar_job(t_cpu* cpu) {
     if (string_equals_ignore_case(algoritmo, "RR")) {
         int32_t quantum_ms = config_get_int_value(config, "RR_QUANTUM");
         t_args_quantum* args = malloc(sizeof(t_args_quantum));
+        if (args == NULL) {
+            log_error(logger, "No se pudo reservar el argumento del temporizador RR");
+            enviar_interrupt(cpu, jid, nro_rafaga);
+            return;
+        }
         args->jid = jid;
         args->nro_rafaga = nro_rafaga;
         args->cpu = cpu;
         args->quantum_ms = quantum_ms;
-        pthread_t th_quantum;
-        pthread_create(&th_quantum, NULL, controlar_quantum, args);
-        pthread_detach(th_quantum);
+        if (!crear_hilo_controlado(controlar_quantum, args)) {
+            log_error(logger, "No se pudo iniciar el temporizador RR");
+            free(args);
+            enviar_interrupt(cpu, jid, nro_rafaga);
+        }
     }
 }
 
 void planificar_fifo_corto_plazo(void) {
-    while (1) {
+    while (inicio_modulo) {
         // mutex_cpu_list se mantiene hasta terminar el despacho: así un Core no puede
         // desconectarse entre que se lo elige y se le asigna el Job
         sem_wait(&mutex_cpu_list);
@@ -74,7 +81,7 @@ void planificar_fifo_corto_plazo(void) {
 
 
 void planificar_rr_corto_plazo(void) {
-    while (1) {
+    while (inicio_modulo) {
         // mutex_cpu_list se mantiene hasta terminar el despacho: así un Core no puede
         // desconectarse entre que se lo elige y se le asigna el Job
         sem_wait(&mutex_cpu_list);
@@ -103,7 +110,13 @@ void* controlar_quantum(void* arg) {
     int32_t quantum_ms = args->quantum_ms;
     free(args);
 
-    usleep(quantum_ms * 1000);   // usleep recibe microsegundos y el quantum viene en milisegundos
+    int32_t restante_us = quantum_ms > 0 ? quantum_ms * 1000 : 0;
+    while (inicio_modulo && restante_us > 0) {
+        int32_t espera_us = restante_us > 10000 ? 10000 : restante_us;
+        usleep((useconds_t)espera_us);
+        restante_us -= espera_us;
+    }
+    if (!inicio_modulo) return NULL;
 
     // Solo se interrumpe si el Job sigue en EXEC en la MISMA ráfaga: si se bloqueó y
     // volvió a EXEC antes de que venza este timer, la ráfaga nueva tiene su propio quantum.
@@ -120,7 +133,7 @@ void* controlar_quantum(void* arg) {
 }
 
 void planificar_hrrn_corto_plazo(void) {
-    while (1) {
+    while (inicio_modulo) {
         // mutex_cpu_list se mantiene hasta terminar el despacho: así un Core no puede
         // desconectarse entre que se lo elige y se le asigna el Job
         sem_wait(&mutex_cpu_list);

@@ -23,5 +23,7 @@ typedef struct {
 
 void checkpoint_iniciar(void);
 void checkpoint_encolar(int32_t jid, t_syscall operacion, t_buffer* buffer);
+void checkpoint_detener(void);
+void checkpoint_finalizar(void);
 
 #endif

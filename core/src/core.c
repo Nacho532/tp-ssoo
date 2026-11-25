@@ -82,16 +82,37 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    pthread_t hilo_interrupciones;
-    pthread_create(&hilo_interrupciones, NULL, escuchar_interrupciones, &socket_interrupcion);
-    pthread_detach(hilo_interrupciones);
+    if (!instalar_manejador_cierre() ||
+        !registrar_socket_controlado(socket_planificador) ||
+        !registrar_socket_controlado(socket_interrupcion) ||
+        !registrar_socket_controlado(socket_placa)) {
+        log_error(logger, "No se pudo preparar el apagado controlado del Core");
+        liberar_conexion(socket_planificador);
+        liberar_conexion(socket_interrupcion);
+        liberar_conexion(socket_placa);
+        finalizar_core();
+        return EXIT_FAILURE;
+    }
+
+    if (!crear_hilo_controlado(escuchar_interrupciones, &socket_interrupcion)) {
+        log_error(logger, "No se pudo iniciar el hilo de interrupciones");
+        interrumpir_sockets_controlados();
+        liberar_conexion(socket_planificador);
+        liberar_conexion(socket_interrupcion);
+        liberar_conexion(socket_placa);
+        finalizar_core();
+        return EXIT_FAILURE;
+    }
 
     bool placa_caida = false;
 
-    while (!placa_caida) {
+    while (!placa_caida && !cierre_solicitado()) {
         t_paquete* paquete_planificador = recibir_paquete(socket_planificador);
         if (paquete_planificador == NULL) {
-            log_error(logger, "El Planificador se desconecto. Finalizando Core");
+            if (cierre_solicitado())
+                log_info(logger, "Cierre solicitado mientras Core esperaba un dispatch");
+            else
+                log_error(logger, "El Planificador se desconecto. Finalizando Core");
             break;
         }
         if (paquete_planificador->codigo_operacion != DISPATCH) {
@@ -112,7 +133,7 @@ int main(int argc, char* argv[]) {
         bool en_ejecucion = true;
 
 
-        while (en_ejecucion) { 
+        while (en_ejecucion && !cierre_solicitado()) {
             //FETCH
             char* instruccion_txt = fetch(socket_placa, jid_actual, registros->PC);
             if (instruccion_txt == NULL) {
@@ -151,14 +172,21 @@ int main(int argc, char* argv[]) {
             break;
         }
             
-        enviar_devolucion_contexto(socket_planificador, jid_actual, registros, resultado.motivo, resultado.datos_extra);
+        if (!cierre_solicitado())
+            enviar_devolucion_contexto(socket_planificador, jid_actual, registros,
+                                       resultado.motivo, resultado.datos_extra);
         free(registros);
     }
 
+    if (cierre_solicitado())
+        log_info(logger, "Iniciando apagado ordenado del Core");
+    interrumpir_sockets_controlados();
+    esperar_hilos_controlados();
     liberar_conexion(socket_planificador);
     liberar_conexion(socket_interrupcion);
     liberar_conexion(socket_placa);
     finalizar_core();
+    finalizar_control_hilos();
     return EXIT_SUCCESS;
 
 }
@@ -560,7 +588,8 @@ void* escuchar_interrupciones(void* args) {
     while (1) {
         t_paquete* paquete = recibir_paquete(socket_interrupcion);
         if (paquete == NULL) {
-            log_warning(logger, "Canal de interrupciones desconectado");
+            if (!cierre_solicitado())
+                log_warning(logger, "Canal de interrupciones desconectado");
             break;
         }
         if (paquete->codigo_operacion != INTERRUPT) {

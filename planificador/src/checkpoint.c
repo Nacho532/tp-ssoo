@@ -16,6 +16,10 @@ static void destruir_solicitud_checkpoint(t_solicitud_checkpoint* solicitud) {
     free(solicitud);
 }
 
+static void destruir_solicitud_checkpoint_void(void* elemento) {
+    destruir_solicitud_checkpoint(elemento);
+}
+
 /*
  SAVE y LOAD => [len, nombre, tamaño total, cantidad de tramos, (dirección física, tamaño) x cantidad]
  DELETE      => [len, nombre]
@@ -137,11 +141,13 @@ static void eliminar(t_solicitud_checkpoint* solicitud) {
 
 static void* checkpoint_procesar_pedidos(void* arg) {
     (void)arg;
-    while (1) {
+    while (inicio_modulo) {
         sem_wait(&semaforo_checkpoints);
+        if (!inicio_modulo) break;
         sem_wait(&mutex_cola_checkpoints);
         t_solicitud_checkpoint* solicitud = list_remove(cola_checkpoints, 0);
         sem_post(&mutex_cola_checkpoints);
+        if (solicitud == NULL) continue;
 
         const char* operacion =
             solicitud->operacion == SC_SAVE_CHECKPOINT ? "SAVE_CHECKPOINT" :
@@ -161,7 +167,20 @@ void checkpoint_iniciar(void) {
     cola_checkpoints = list_create();
     sem_init(&semaforo_checkpoints, 0, 0);
     sem_init(&mutex_cola_checkpoints, 0, 1);
-    pthread_t hilo;
-    pthread_create(&hilo, NULL, checkpoint_procesar_pedidos, NULL);
-    pthread_detach(hilo);
+    if (!crear_hilo_controlado(checkpoint_procesar_pedidos, NULL)) {
+        log_error(logger, "No se pudo iniciar el hilo de Checkpoints");
+        inicio_modulo = false;
+    }
+}
+
+void checkpoint_detener(void) {
+    sem_post(&semaforo_checkpoints);
+}
+
+void checkpoint_finalizar(void) {
+    if (cola_checkpoints != NULL)
+        list_destroy_and_destroy_elements(cola_checkpoints, destruir_solicitud_checkpoint_void);
+    sem_destroy(&mutex_cola_checkpoints);
+    sem_destroy(&semaforo_checkpoints);
+    cola_checkpoints = NULL;
 }

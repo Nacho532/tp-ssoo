@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <poll.h>
+#include <utils/conexion.h>
 
 t_list* cola_labeler = NULL;
 sem_t semaforo_labeler;
@@ -15,6 +17,10 @@ static void destruir_solicitud_labeler(t_solicitud_labeler* solicitud) {
         return;
     free(solicitud->tramos);
     free(solicitud);
+}
+
+static void destruir_solicitud_labeler_void(void* elemento) {
+    destruir_solicitud_labeler(elemento);
 }
 
 void labeler_encolar(int32_t jid, t_buffer* buffer) {
@@ -36,6 +42,11 @@ void labeler_encolar(int32_t jid, t_buffer* buffer) {
 static bool leer_caracteres(uint32_t cantidad, char* destino) {
     uint32_t leidos = 0;
     while (leidos < cantidad) {
+        if (!inicio_modulo || cierre_solicitado()) return false;
+        struct pollfd entrada = { .fd = STDIN_FILENO, .events = POLLIN };
+        int listo = poll(&entrada, 1, 250);
+        if (listo == 0 || (listo < 0 && errno == EINTR)) continue;
+        if (listo < 0 || !(entrada.revents & (POLLIN | POLLHUP))) return false;
         int c = getchar();
         if (c == EOF)
             return false;
@@ -48,8 +59,9 @@ static bool leer_caracteres(uint32_t cantidad, char* destino) {
 
 void* labeler_procesar_pedidos(void* arg) {
     (void)arg;
-    while (1) {
+    while (inicio_modulo) {
         sem_wait(&semaforo_labeler);
+        if (!inicio_modulo) break;
         sem_wait(&mutex_cola_labeler);
         t_solicitud_labeler* solicitud = list_remove(cola_labeler, 0);
         sem_post(&mutex_cola_labeler);
@@ -87,7 +99,20 @@ void labeler_iniciar(void) {
     cola_labeler = list_create();
     sem_init(&semaforo_labeler, 0, 0);
     sem_init(&mutex_cola_labeler, 0, 1);
-    pthread_t hilo;
-    pthread_create(&hilo, NULL, labeler_procesar_pedidos, NULL);
-    pthread_detach(hilo);
+    if (!crear_hilo_controlado(labeler_procesar_pedidos, NULL)) {
+        log_error(logger, "No se pudo iniciar el hilo Labeler");
+        inicio_modulo = false;
+    }
+}
+
+void labeler_detener(void) {
+    sem_post(&semaforo_labeler);
+}
+
+void labeler_finalizar(void) {
+    if (cola_labeler != NULL)
+        list_destroy_and_destroy_elements(cola_labeler, destruir_solicitud_labeler_void);
+    sem_destroy(&mutex_cola_labeler);
+    sem_destroy(&semaforo_labeler);
+    cola_labeler = NULL;
 }

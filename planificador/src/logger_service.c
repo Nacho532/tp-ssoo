@@ -18,6 +18,10 @@ static void destruir_solicitud_logger(t_solicitud_logger* solicitud) {
     free(solicitud);
 }
 
+static void destruir_solicitud_logger_void(void* elemento) {
+    destruir_solicitud_logger(elemento);
+}
+
 void logger_encolar(int32_t jid, t_buffer* buffer) {
     t_solicitud_logger* solicitud = malloc(sizeof(t_solicitud_logger));
     solicitud->jid = jid;
@@ -48,8 +52,9 @@ static bool guardar_reporte(int32_t jid, const char* contenido_hex) {
 
 void* logger_procesar_pedidos(void* arg) {
     (void)arg;
-    while (1) {
+    while (inicio_modulo) {
         sem_wait(&semaforo_logger_service);
+        if (!inicio_modulo) break;
         sem_wait(&mutex_cola_logger_service);
         t_solicitud_logger* solicitud = list_remove(cola_logger_service, 0);
         sem_post(&mutex_cola_logger_service);
@@ -97,7 +102,20 @@ void logger_service_iniciar(void) {
     cola_logger_service = list_create();
     sem_init(&semaforo_logger_service, 0, 0);
     sem_init(&mutex_cola_logger_service, 0, 1);
-    pthread_t hilo;
-    pthread_create(&hilo, NULL, logger_procesar_pedidos, NULL);
-    pthread_detach(hilo);
+    if (!crear_hilo_controlado(logger_procesar_pedidos, NULL)) {
+        log_error(logger, "No se pudo iniciar el hilo Logger");
+        inicio_modulo = false;
+    }
+}
+
+void logger_service_detener(void) {
+    sem_post(&semaforo_logger_service);
+}
+
+void logger_service_finalizar(void) {
+    if (cola_logger_service != NULL)
+        list_destroy_and_destroy_elements(cola_logger_service, destruir_solicitud_logger_void);
+    sem_destroy(&mutex_cola_logger_service);
+    sem_destroy(&semaforo_logger_service);
+    cola_logger_service = NULL;
 }

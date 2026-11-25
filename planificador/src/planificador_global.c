@@ -1,4 +1,8 @@
 #include "planificador_global.h"
+#include "loader_service.h"
+#include "labeler_service.h"
+#include "logger_service.h"
+#include "checkpoint.h"
 
 t_log* logger = NULL;
 t_config* config = NULL;
@@ -27,7 +31,19 @@ sem_t mutex_cpu_list;
 sem_t mutex_placa;
 sem_t mutex_storage;
 
-bool inicio_modulo = false;
+atomic_bool inicio_modulo = false;
+
+static void destruir_job_void(void* elemento) {
+    destruir_job(elemento);
+}
+
+static void cerrar_cpu(void* elemento) {
+    t_cpu* cpu = elemento;
+    if (cpu->socket_dispatch != -1) liberar_conexion(cpu->socket_dispatch);
+    if (cpu->socket_interrupt != -1) liberar_conexion(cpu->socket_interrupt);
+    free(cpu->identificador);
+    free(cpu);
+}
 
 void iniciar_logger_config(char* path_config) {
     config = config_create(path_config);
@@ -42,20 +58,19 @@ void iniciar_logger_config(char* path_config) {
 }
 
 void finalizar_planificador(void) {
+    loader_finalizar();
+    labeler_finalizar();
+    logger_service_finalizar();
+    checkpoint_finalizar();
+
     //cerrar sockets de escucha
     if (fd_escucha_dispatch  != -1) liberar_conexion(fd_escucha_dispatch);
     if (fd_escucha_interrupt != -1) liberar_conexion(fd_escucha_interrupt);
 
     //cerrar conexiones de CPUs
     sem_wait(&mutex_cpu_list);
-    void _cerrar_cpu(void* c) {
-        t_cpu* cpu = (t_cpu*)c;
-        if (cpu->socket_dispatch  != -1) close(cpu->socket_dispatch);
-        if (cpu->socket_interrupt != -1) close(cpu->socket_interrupt);
-        free(cpu->identificador);
-        free(cpu);
-    }
-    list_destroy_and_destroy_elements(cpu_list, _cerrar_cpu);
+    if (cpu_list != NULL) list_destroy_and_destroy_elements(cpu_list, cerrar_cpu);
+    cpu_list = NULL;
     sem_post(&mutex_cpu_list);
 
     //cerrar conexiones con Placa y Storage
@@ -63,10 +78,10 @@ void finalizar_planificador(void) {
     if (socket_storage != -1) liberar_conexion(socket_storage);
 
     //destruir listas
-    if (cola_new)     list_destroy(cola_new);
-    if (cola_ready)   list_destroy(cola_ready);
-    if (cola_exec)    list_destroy(cola_exec);
-    if (cola_blocked) list_destroy(cola_blocked);
+    if (cola_new)     list_destroy_and_destroy_elements(cola_new, destruir_job_void);
+    if (cola_ready)   list_destroy_and_destroy_elements(cola_ready, destruir_job_void);
+    if (cola_exec)    list_destroy_and_destroy_elements(cola_exec, destruir_job_void);
+    if (cola_blocked) list_destroy_and_destroy_elements(cola_blocked, destruir_job_void);
 
     //destruir mutex y semáforos
     sem_destroy(&mutex_new);

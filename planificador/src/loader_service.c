@@ -12,14 +12,30 @@ static sem_t sem_pedidos_load_batch;
 static void* atender_cola_load_batch(void* arg);
 static bool ejecutar_load_batch(t_pedido_load_batch* pedido);
 static void destruir_pedido_load_batch(t_pedido_load_batch* pedido);
+static void destruir_pedido_load_batch_void(void* pedido) {
+    destruir_pedido_load_batch(pedido);
+}
 
 void loader_iniciar(void) {
     cola_load_batch = list_create();
     sem_init(&mutex_cola_load_batch, 0, 1);
     sem_init(&sem_pedidos_load_batch, 0, 0);
-    pthread_t hilo_loader;
-    pthread_create(&hilo_loader, NULL, atender_cola_load_batch, NULL);
-    pthread_detach(hilo_loader);
+    if (!crear_hilo_controlado(atender_cola_load_batch, NULL)) {
+        log_error(logger, "No se pudo iniciar el hilo Loader");
+        inicio_modulo = false;
+    }
+}
+
+void loader_detener(void) {
+    sem_post(&sem_pedidos_load_batch);
+}
+
+void loader_finalizar(void) {
+    if (cola_load_batch != NULL)
+        list_destroy_and_destroy_elements(cola_load_batch, destruir_pedido_load_batch_void);
+    sem_destroy(&mutex_cola_load_batch);
+    sem_destroy(&sem_pedidos_load_batch);
+    cola_load_batch = NULL;
 }
 
 void loader_encolar(int32_t jid, t_buffer* buffer) {
@@ -45,9 +61,11 @@ void loader_encolar(int32_t jid, t_buffer* buffer) {
 static void* atender_cola_load_batch(void* arg) {
     while (inicio_modulo) {
         sem_wait(&sem_pedidos_load_batch);
+        if (!inicio_modulo) break;
         sem_wait(&mutex_cola_load_batch);
         t_pedido_load_batch* pedido = list_remove(cola_load_batch, 0);
         sem_post(&mutex_cola_load_batch);
+        if (pedido == NULL) continue;
 
         log_info(logger, "## (%d) inicia Loader", pedido->jid);
         bool carga_ok = ejecutar_load_batch(pedido);

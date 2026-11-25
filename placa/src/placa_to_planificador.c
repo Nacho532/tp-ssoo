@@ -218,5 +218,4 @@ void atender_planificador(int socket_cliente) {
         destruir_paquete(paquete);
     }
     
-    liberar_conexion(socket_cliente);
 }

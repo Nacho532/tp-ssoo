@@ -24,5 +24,7 @@ extern sem_t mutex_cola_labeler;
 void labeler_iniciar(void);
 void labeler_encolar(int32_t jid, t_buffer* buffer);
 void* labeler_procesar_pedidos(void* arg);
+void labeler_detener(void);
+void labeler_finalizar(void);
 
 #endif

@@ -23,6 +23,7 @@ typedef struct {
 
 void loader_iniciar(void);
 void loader_encolar(int32_t jid, t_buffer* buffer);
-
+void loader_detener(void);
+void loader_finalizar(void);
 
 #endif

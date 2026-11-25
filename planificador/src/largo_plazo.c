@@ -7,9 +7,10 @@ void* largo_plazo(void* arg) {
 }
 
 void planificar_largo_plazo(void) {
-    while (1) {
+    while (inicio_modulo) {
         sem_wait(&sem_largo_plazo);
-        while (1) {
+        if (!inicio_modulo) break;
+        while (inicio_modulo) {
             sem_wait(&mutex_new);
             bool hay_new = !list_is_empty(cola_new);
             sem_post(&mutex_new);

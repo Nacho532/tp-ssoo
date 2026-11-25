@@ -1,6 +1,8 @@
 #include "storage_consola.h"
 #include "storage_fs.h"
 #include <commons/string.h>
+#include <utils/conexion.h>
+#include <poll.h>
 #include <string.h>
 
 #define MAX_BYTES_WRITE 20
@@ -49,8 +51,14 @@ void* atender_consola_storage(void* unused) {
     (void) unused;
     char* linea = NULL;
     size_t capacidad = 0;
+    struct pollfd entrada = { .fd = STDIN_FILENO, .events = POLLIN };
 
-    while (getline(&linea, &capacidad, stdin) != -1) {
+    while (!cierre_solicitado()) {
+        int listo = poll(&entrada, 1, 250);
+        if (listo == 0 || (listo < 0 && errno == EINTR)) continue;
+        if (listo < 0 || (entrada.revents & (POLLERR | POLLNVAL)) ||
+            !(entrada.revents & (POLLIN | POLLHUP)) ||
+            getline(&linea, &capacidad, stdin) == -1) break;
         // Se recorta una COPIA: string_trim hace realloc, y getline seguiría usando
         // la capacidad vieja del buffer (escribe fuera de la memoria en la próxima línea)
         char* comando = string_duplicate(linea);

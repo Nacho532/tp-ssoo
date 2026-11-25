@@ -4,6 +4,41 @@
 #include "labeler_service.h"
 #include "logger_service.h"
 #include "checkpoint.h"
+#include <poll.h>
+
+static void apagar_planificador(void) {
+    inicio_modulo = false;
+    sem_post(&sem_corto_plazo);
+    sem_post(&sem_largo_plazo);
+    loader_detener();
+    labeler_detener();
+    logger_service_detener();
+    checkpoint_detener();
+
+    if (fd_escucha_dispatch != -1) {
+        liberar_conexion(fd_escucha_dispatch);
+        fd_escucha_dispatch = -1;
+    }
+    if (fd_escucha_interrupt != -1) {
+        liberar_conexion(fd_escucha_interrupt);
+        fd_escucha_interrupt = -1;
+    }
+
+    interrumpir_sockets_controlados();
+    esperar_hilos_controlados();
+
+    t_list* colas[] = { cola_new, cola_ready, cola_exec, cola_blocked };
+    for (size_t c = 0; c < sizeof(colas) / sizeof(colas[0]); c++) {
+        for (int i = 0; colas[c] != NULL && i < list_size(colas[c]); i++) {
+            t_pcb* job = list_get(colas[c], i);
+            if (!placa_terminar_job(job->JID))
+                log_error(logger, "No se pudo liberar en Placa el JID %d durante el cierre",
+                          job->JID);
+        }
+    }
+    finalizar_planificador();
+    finalizar_control_hilos();
+}
 
 int main(int argc, char* argv[]) {
     if (argc < 3) {
@@ -14,7 +49,16 @@ int main(int argc, char* argv[]) {
     char* path_config = argv[1];
     char* path_job_inicial = argv[2];
 
+    if (!instalar_manejador_cierre()) {
+        fprintf(stderr, "No se pudieron instalar los manejadores de SIGINT/SIGTERM\n");
+        return EXIT_FAILURE;
+    }
     iniciar_modulo(path_config);
+    if (!inicio_modulo) {
+        log_error(logger, "No se pudieron iniciar todos los servicios del Planificador");
+        apagar_planificador();
+        return EXIT_FAILURE;
+    }
 
     // 2. Conectar a Placa y Storage
     socket_placa   = conectar_con_placa();
@@ -22,10 +66,9 @@ int main(int argc, char* argv[]) {
 
     if (socket_placa == -1 || socket_storage == -1) {
         log_error(logger, "Fallo conexión con Placa o Storage. Abortando.");
+        apagar_planificador();
         return EXIT_FAILURE;
     }
-
-
     // 3. Servidores
     fd_escucha_dispatch  = iniciar_servidor(config_get_string_value(config, "PUERTO_ESCUCHA"));
     fd_escucha_interrupt = iniciar_servidor(config_get_string_value(config, "PUERTO_ESCUCHA_INTERRUPT"));
@@ -34,30 +77,35 @@ int main(int argc, char* argv[]) {
     log_info(logger, "Servidor INTERRUPT en puerto %s", config_get_string_value(config, "PUERTO_ESCUCHA_INTERRUPT"));
 
     //cores
-    pthread_t administrador_cpus_dispatch;
-    pthread_create(&administrador_cpus_dispatch,  NULL, (void*)administrar_cpus_dispatch,  NULL);
-    pthread_detach(administrador_cpus_dispatch);
-
-    pthread_t administrador_cpus_interrupt;
-    pthread_create(&administrador_cpus_interrupt, NULL, (void*)administrar_cpus_interrupt, NULL);
-    pthread_detach(administrador_cpus_interrupt);
+    if (!crear_hilo_controlado(administrar_cpus_dispatch, NULL) ||
+        !crear_hilo_controlado(administrar_cpus_interrupt, NULL)) {
+        log_error(logger, "No se pudieron iniciar los servidores DISPATCH/INTERRUPT");
+        apagar_planificador();
+        return EXIT_FAILURE;
+    }
 
     //planificadores
-    pthread_t planificador_largo_plazo;
-    pthread_create(&planificador_largo_plazo, NULL, largo_plazo, NULL);
-    pthread_detach(planificador_largo_plazo);
+    if (!crear_hilo_controlado(largo_plazo, NULL)) {
+        log_error(logger, "No se pudo iniciar el hilo de largo plazo");
+        inicio_modulo = false;
+    }
     
-    pthread_t planificador_corto_plazo;
-    pthread_create(&planificador_corto_plazo, NULL, corto_plazo, NULL);
-    pthread_detach(planificador_corto_plazo);
+    if (!crear_hilo_controlado(corto_plazo, NULL)) {
+        log_error(logger, "No se pudo iniciar el hilo de corto plazo");
+        inicio_modulo = false;
+    }
+    if (!inicio_modulo) {
+        log_error(logger, "No se pudieron iniciar los planificadores de largo y corto plazo");
+        apagar_planificador();
+        return EXIT_FAILURE;
+    }
 
     //job inicial
     crear_y_encolar_job_inicial(path_job_inicial);
 
-    while (1) pause();
-
-    inicio_modulo = false;
-    finalizar_planificador();
+    while (!cierre_solicitado()) poll(NULL, 0, 250);
+    log_info(logger, "Iniciando apagado ordenado del Planificador");
+    apagar_planificador();
     return EXIT_SUCCESS;
 }
 

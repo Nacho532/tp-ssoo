@@ -12,6 +12,11 @@ int main(int argc, char* argv[]) {
     // 2. Inicializar Logger y Configuración
     iniciar_logger_config(path_config);
     log_info(logger, "Iniciando modulo Storage...");
+    if (!instalar_manejador_cierre()) {
+        log_error(logger, "No se pudieron instalar los manejadores de SIGINT/SIGTERM");
+        finalizar_storage();
+        return EXIT_FAILURE;
+    }
 
         // 3. Inicializar el filesystem
     if (!inicializar_filesystem()) {
@@ -19,11 +24,6 @@ int main(int argc, char* argv[]) {
         finalizar_storage();
         return EXIT_FAILURE;
     }
-
-    pthread_t hilo_consola;
-    pthread_create(&hilo_consola, NULL, atender_consola_storage, NULL);
-    pthread_detach(hilo_consola);
-
 
     // 4. Levantar servidor multihilo[cite: 11]
     char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
@@ -34,23 +34,45 @@ int main(int argc, char* argv[]) {
         finalizar_storage();
         return EXIT_FAILURE;
     }
+
+    if (!crear_hilo_controlado(atender_consola_storage, NULL)) {
+        log_error(logger, "No se pudo iniciar el hilo de consola");
+        liberar_conexion(socket_servidor);
+        finalizar_storage();
+        return EXIT_FAILURE;
+    }
     
     log_info(logger, "Storage escuchando conexiones entrantes en el puerto %s", puerto_escucha);
 
     // 5. Bucle principal para aceptar clientes (Planificador) concurrentemente[cite: 11]
-    while (1) {
+    while (!cierre_solicitado()) {
         int socket_cliente = esperar_cliente(socket_servidor);
-        if (socket_cliente != -1) {
-            pthread_t hilo_cliente;
+        if (socket_cliente >= 0) {
+            if (!registrar_socket_controlado(socket_cliente)) {
+                log_error(logger, "No se pudo registrar una conexión entrante");
+                liberar_conexion(socket_cliente);
+                continue;
+            }
             int* fd_pasar = malloc(sizeof(int));
+            if (fd_pasar == NULL) {
+                log_error(logger, "No se pudo reservar el argumento del hilo cliente");
+                liberar_conexion(socket_cliente);
+                continue;
+            }
             *fd_pasar = socket_cliente;
-            
-            // Atender concurrente[cite: 11]
-            pthread_create(&hilo_cliente, NULL, atender_planificador, fd_pasar);
-            pthread_detach(hilo_cliente);
+            if (!crear_hilo_controlado(atender_planificador, fd_pasar)) {
+                log_error(logger, "No se pudo crear el hilo para atender al cliente");
+                free(fd_pasar);
+                liberar_conexion(socket_cliente);
+            }
         }
     }
 
+    log_info(logger, "Iniciando apagado ordenado de Storage");
+    if (socket_servidor >= 0) liberar_conexion(socket_servidor);
+    interrumpir_sockets_controlados();
+    esperar_hilos_controlados();
     finalizar_storage();
+    finalizar_control_hilos();
     return EXIT_SUCCESS;
 }

@@ -174,5 +174,4 @@ void atender_core(int socket_cliente, char* id_core) {
         destruir_paquete(paquete);
     }
     
-    liberar_conexion(socket_cliente);
 }

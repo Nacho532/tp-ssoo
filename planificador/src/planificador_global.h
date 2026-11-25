@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <pthread.h>
 #include <semaphore.h>
@@ -53,7 +54,7 @@ extern sem_t sem_corto_plazo;
 extern sem_t sem_largo_plazo;
 
 // Flag de vida
-extern bool inicio_modulo;
+extern atomic_bool inicio_modulo;
 
 void iniciar_logger_config(char* path_config);
 void finalizar_planificador(void);
