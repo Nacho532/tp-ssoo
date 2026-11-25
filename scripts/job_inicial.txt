@@ -1,8 +1,8 @@
 SET CX 3
 NOOP
-NOOP
-NOOP
 SUB CX 1
 JNZ CX 1
 INIT_JOB job1.txt
+INIT_JOB job2.txt
+INIT_JOB job3.txt
 EXIT
