@@ -9,7 +9,7 @@ int socket_storage = -1;
 int fd_escucha_dispatch = -1;
 int fd_escucha_interrupt = -1;
 
-int32_t contador_JID = 0;
+int32_t jobs_en_memoria = 0;
 
 t_list* cola_new = NULL;
 t_list* cola_ready = NULL;

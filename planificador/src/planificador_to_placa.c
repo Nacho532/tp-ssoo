@@ -42,27 +42,53 @@ int conectar_con_placa(void) {
     return socket_fd;
 }
 
-void enviar_crear_job_a_placa(int32_t jid, char* path) {
-    log_debug(logger, "Enviando CREAR_JOB a Placa: JID=%d, path=%s", jid, path);
-
-    uint32_t lenght = string_length(path) + 1;
-    t_buffer* buffer = buffer_create(sizeof(int32_t) + sizeof(int32_t) + lenght);
-
-    buffer_add_int32(buffer, jid);
-    buffer_add_int32(buffer, lenght);
-    buffer_add(buffer, path, lenght);
-
-    t_paquete* paquete = crear_paquete(CREAR_JOB, buffer);
+// Envía el pedido y espera la respuesta sin que otro hilo se meta en el medio del socket
+static t_paquete* pedir_a_placa(t_paquete* pedido) {
     sem_wait(&mutex_placa);
-    enviar_paquete(paquete, socket_placa);
-    // La Placa siempre responde: hay que consumir la respuesta para no desfasar el socket.
+    enviar_paquete(pedido, socket_placa);
     t_paquete* respuesta = recibir_paquete(socket_placa);
     sem_post(&mutex_placa);
+    return respuesta;
+}
 
-    if (respuesta == NULL || respuesta->codigo_operacion != OK) {
-        log_error(logger, "Placa no pudo crear el Job inicial (JID %d)", jid);
+// La Placa responde con el mismo opcode y un bool
+static bool respuesta_bool(t_paquete* respuesta, t_operacion esperado) {
+    bool ok = false;
+    if (respuesta != NULL) {
+        if (respuesta->codigo_operacion == esperado &&
+            respuesta->buffer->size >= (int32_t)sizeof(bool))
+            ok = buffer_read_bool(respuesta->buffer);
+        destruir_paquete(respuesta);
     }
+    return ok;
+}
+
+bool placa_crear_job(int32_t jid, char* path) {
+    log_debug(logger, "Enviando CREAR_JOB a Placa: JID=%d, path=%s", jid, path);
+
+    int32_t length = string_length(path) + 1;
+    t_buffer* buffer = buffer_create(sizeof(int32_t) * 2 + length);
+    buffer_add_int32(buffer, jid);
+    buffer_add_int32(buffer, length);
+    buffer_add(buffer, path, length);
+
+    t_paquete* respuesta = pedir_a_placa(crear_paquete(CREAR_JOB, buffer));
+    bool ok = respuesta != NULL && respuesta->codigo_operacion == OK;
     if (respuesta != NULL) destruir_paquete(respuesta);
+    return ok;
+}
+
+bool placa_terminar_job(int32_t jid) {
+    t_buffer* buffer = buffer_create(sizeof(int32_t));
+    buffer_add_int32(buffer, jid);
+    return respuesta_bool(pedir_a_placa(crear_paquete(TERMINAR_JOB, buffer)), TERMINAR_JOB);
+}
+
+bool placa_cargar_pagina(int32_t jid, uint32_t pagina) {
+    t_buffer* buffer = buffer_create(sizeof(int32_t) * 2);
+    buffer_add_int32(buffer, jid);
+    buffer_add_int32(buffer, (int32_t) pagina);
+    return respuesta_bool(pedir_a_placa(crear_paquete(LEER_PAGINA_COMPLETA, buffer)), LEER_PAGINA_COMPLETA);
 }
 
 bool placa_escribir_memoria(int32_t jid, uint32_t direccion_fisica,uint32_t tamanio,const void* bytes) {
@@ -128,7 +154,8 @@ bool placa_leer_memoria(int32_t jid, uint32_t direccion_fisica,uint32_t tamanio,
     sem_post(&mutex_placa);
     if (respuesta == NULL)
         return false;
-    bool ok = respuesta->codigo_operacion == READ_MEMORIA;
+    bool ok = respuesta->codigo_operacion == READ_MEMORIA &&
+              respuesta->buffer->size >= (int32_t) tamanio;
     if (ok) {
         memcpy(destino, respuesta->buffer->stream + respuesta->buffer->offset,tamanio);
     }

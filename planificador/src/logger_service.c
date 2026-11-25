@@ -34,20 +34,6 @@ void logger_encolar(int32_t jid, t_buffer* buffer) {
     sem_post(&semaforo_logger_service);
 }
 
-static t_pcb* buscar_job_en_blocked(int32_t jid) {
-    t_pcb* encontrado = NULL;
-    sem_wait(&mutex_blocked);
-    for (int i = 0; i < list_size(cola_blocked); i++) {
-        t_pcb* job = list_get(cola_blocked, i);
-        if (job->JID == jid) {
-            encontrado = job;
-            break;
-        }
-    }
-    sem_post(&mutex_blocked);
-    return encontrado;
-}
-
 static bool guardar_reporte(int32_t jid, const char* contenido_hex) {
     char* path_reportes = config_get_string_value(config, "PATH_REPORTES");
     FILE* archivo = fopen(path_reportes, "a");
@@ -101,22 +87,7 @@ void* logger_procesar_pedidos(void* arg) {
             free(contenido_hex);
         }
         free(contenido);
-        bool deslockeo_ok = placa_deslockear_paginas(jid);
-        if (deslockeo_ok)
-            log_info(logger, "## (%d) - Deslockeo de páginas", jid);
-        else
-            log_error(logger, "## (%d) Falló el deslockeo de páginas", jid);
-        if (lectura_ok && reporte_ok && deslockeo_ok) {
-            t_pcb* job = buscar_job_en_blocked(jid);
-            if (job != NULL) {
-                log_info(logger, "## (%d) finalizó Logger y pasa a READY", jid);
-                pasar_a_ready(job);
-            } else {
-                log_error(logger, "## (%d) terminó Logger pero no está en BLOCKED", jid);
-            }
-        } else {
-            log_error(logger, "## (%d) No se pudo completar el pedido de Logger", jid);
-        }
+        finalizar_pedido_bloqueante(jid, "Logger", lectura_ok && reporte_ok, "ERROR_LOGGER", true);
         destruir_solicitud_logger(solicitud);
     }
     return NULL;

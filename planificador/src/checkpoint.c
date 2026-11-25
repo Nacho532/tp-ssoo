@@ -1,212 +1,160 @@
 #include "checkpoint.h"
 #include "planificador.h"
 #include "planificador_to_placa.h"
+#include "planificador_to_storage.h"
 
 #include <pthread.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
-#include <string.h>
 
-t_list* cola_checkpoints = NULL;
-sem_t semaforo_checkpoints;
-sem_t mutex_cola_checkpoints;
+static t_list* cola_checkpoints = NULL;
+static sem_t semaforo_checkpoints;
+static sem_t mutex_cola_checkpoints;
 
-
-static void destruir_solicitud_checkpoint(
-    t_solicitud_checkpoint* solicitud
-) {
-    if (solicitud == NULL)
-        return;
-
+static void destruir_solicitud_checkpoint(t_solicitud_checkpoint* solicitud) {
     free(solicitud->nombre_checkpoint);
     free(solicitud->tramos);
     free(solicitud);
 }
 
-
 /*
- Formato buffer => nombre del checkpoint -> tamaño total -> cantidad de tramos -> dirección física y tamaño tramo
+ SAVE y LOAD => [len, nombre, tamaño total, cantidad de tramos, (dirección física, tamaño) x cantidad]
+ DELETE      => [len, nombre]
  */
-void checkpoint_encolar(int32_t jid, t_buffer* buffer) {
-
-    t_solicitud_checkpoint* solicitud =
-        malloc(sizeof(t_solicitud_checkpoint));
-
-    if (solicitud == NULL)
-        return;
-
+void checkpoint_encolar(int32_t jid, t_syscall operacion, t_buffer* buffer) {
+    t_solicitud_checkpoint* solicitud = calloc(1, sizeof(t_solicitud_checkpoint));
     solicitud->jid = jid;
-    int32_t longitud_nombre = 0;
-    solicitud->nombre_checkpoint =
-buffer_read_string(buffer, &longitud_nombre);
+    solicitud->operacion = operacion;
 
-    if (solicitud->nombre_checkpoint == NULL) {
-        destruir_solicitud_checkpoint(solicitud);
-        return;
-    }
+    int32_t largo_nombre = buffer_read_int32(buffer);
+    solicitud->nombre_checkpoint = buffer_read_string(buffer, &largo_nombre);
 
-    solicitud->tam_total =(uint32_t) buffer_read_int32(buffer);
+    if (operacion != SC_DELETE_CHECKPOINT) {
+        solicitud->tam_total = (uint32_t) buffer_read_int32(buffer);
+        solicitud->cantidad_tramos = buffer_read_int32(buffer);
+        solicitud->tramos = malloc(sizeof(t_tramo_checkpoint) * solicitud->cantidad_tramos);
 
-    solicitud->cantidad_tramos =buffer_read_int32(buffer);
-
-    if (solicitud->cantidad_tramos <= 0) {
-        destruir_solicitud_checkpoint(solicitud);
-        return;
-    }
-
-    solicitud->tramos = malloc(sizeof(t_tramo_checkpoint) * solicitud->cantidad_tramos);
-
-    if (solicitud->tramos == NULL) {
-        destruir_solicitud_checkpoint(solicitud);
-        return;
-    }
-
-    for (int32_t i = 0; i < solicitud->cantidad_tramos; i++) {
-
-        solicitud->tramos[i].direccion_fisica =(uint32_t) buffer_read_int32(buffer);
-
-        solicitud->tramos[i].tamanio = (uint32_t) buffer_read_int32(buffer);
+        for (int32_t i = 0; i < solicitud->cantidad_tramos; i++) {
+            solicitud->tramos[i].direccion_fisica = (uint32_t) buffer_read_int32(buffer);
+            solicitud->tramos[i].tamanio = (uint32_t) buffer_read_int32(buffer);
+        }
     }
 
     sem_wait(&mutex_cola_checkpoints);
-
     list_add(cola_checkpoints, solicitud);
-
     sem_post(&mutex_cola_checkpoints);
-
     sem_post(&semaforo_checkpoints);
 }
 
+// Lee la memoria del Job y la persiste en el Storage
+static void guardar(t_solicitud_checkpoint* solicitud) {
+    int32_t jid = solicitud->jid;
+    char* contenido = malloc(solicitud->tam_total > 0 ? solicitud->tam_total : 1);
+    const char* error = NULL;
+    uint32_t offset = 0;
 
-static t_pcb* buscar_job_en_blocked(int32_t jid) {
+    for (int32_t i = 0; i < solicitud->cantidad_tramos; i++) {
+        t_tramo_checkpoint* tramo = &solicitud->tramos[i];
 
-    t_pcb* encontrado = NULL;
-
-    sem_wait(&mutex_blocked);
-
-    for (int i = 0; i < list_size(cola_blocked); i++) {
-
-        t_pcb* job = list_get(cola_blocked, i);
-
-        if (job->JID == jid) {
-            encontrado = job;
+        if (tramo->tamanio > solicitud->tam_total - offset ||
+            !placa_leer_memoria(jid, tramo->direccion_fisica, tramo->tamanio, contenido + offset)) {
+            error = "ERROR_MEMORIA";
             break;
         }
+
+        log_info(logger, "## (%d) - Lectura - Dirección Física: %u - Tamaño: %u",
+                 jid, tramo->direccion_fisica, tramo->tamanio);
+        offset += tramo->tamanio;
     }
 
-    sem_post(&mutex_blocked);
+    if (error == NULL && offset != solicitud->tam_total)
+        error = "ERROR_MEMORIA";
 
-    return encontrado;
+    if (error == NULL) {
+        t_resultado_storage resultado = storage_guardar_checkpoint(
+            solicitud->nombre_checkpoint, contenido, solicitud->tam_total);
+
+        if (resultado != STORAGE_OK)
+            error = resultado_storage_to_string(resultado);
+    }
+
+    free(contenido);
+    finalizar_pedido_bloqueante(jid, "SAVE_CHECKPOINT", error == NULL, error, true);
 }
 
+// Pide el contenido al Storage y lo escribe en la memoria del Job
+static void cargar(t_solicitud_checkpoint* solicitud) {
+    int32_t jid = solicitud->jid;
+    void* contenido = NULL;
+    uint32_t tamanio_guardado = 0;
+    const char* error = NULL;
 
+    t_resultado_storage resultado = storage_cargar_checkpoint(
+        solicitud->nombre_checkpoint, &contenido, &tamanio_guardado);
 
-static bool storage_guardar_checkpoint(int32_t jid,char* nombre_checkpoint,uint32_t tamanio,void* contenido) {
-    log_error(logger, "## (%d) Storage todavia no esta implementado :( :( :(", jid);
-    return false;
-}
-
-
-void* checkpoint_procesar_pedidos(void* arg) {
-    (void)arg;
-    while (1) {
-
-        sem_wait(&semaforo_checkpoints);
-
-        sem_wait(&mutex_cola_checkpoints);
-
-        t_solicitud_checkpoint* solicitud =list_remove(cola_checkpoints, 0);
-
-        sem_post(&mutex_cola_checkpoints);
-
-        if (solicitud == NULL) continue;
-
-        int32_t jid = solicitud->jid;
-
-        log_info(logger,"## (%d) inicia SAVE_CHECKPOINT: %s",jid,solicitud->nombre_checkpoint);
-
-        char* contenido = malloc(solicitud->tam_total);
-
-        if (contenido == NULL) {
-            log_error(logger,"## (%d) No se pudo reservar memoria para el checkpoint",jid);
-            destruir_solicitud_checkpoint(solicitud);
-            continue;
-        }
-
-        uint64_t suma_tamanios = 0;
-
-        for (int32_t i = 0; i < solicitud->cantidad_tramos; i++) {
-            suma_tamanios += solicitud->tramos[i].tamanio;
-        }
-
-        if (suma_tamanios != solicitud->tam_total) {
-
-            log_error(logger,"## (%d) El tamaño de los tramos no coincide con el tamaño total",jid);
-
-            free(contenido);
-            destruir_solicitud_checkpoint(solicitud);
-            continue;
-        }
-
+    if (resultado != STORAGE_OK) {
+        error = resultado_storage_to_string(resultado);
+    } else {
+        // Nunca se escribe más de lo que pidió el Job ni más de lo que tiene el Checkpoint
+        uint32_t restante = tamanio_guardado < solicitud->tam_total
+            ? tamanio_guardado : solicitud->tam_total;
         uint32_t offset = 0;
-        bool lectura_ok = true;
 
-        for (int32_t i = 0; i < solicitud->cantidad_tramos; i++) {
-
+        for (int32_t i = 0; i < solicitud->cantidad_tramos && restante > 0; i++) {
             t_tramo_checkpoint* tramo = &solicitud->tramos[i];
+            uint32_t a_escribir = tramo->tamanio < restante ? tramo->tamanio : restante;
 
-            if (!placa_leer_memoria(jid,tramo->direccion_fisica,tramo->tamanio,contenido + offset)) {
-                lectura_ok = false;
+            if (!placa_escribir_memoria(jid, tramo->direccion_fisica, a_escribir,
+                                        (char*) contenido + offset)) {
+                error = "ERROR_MEMORIA";
                 break;
             }
 
-            log_info(logger,"## (%d) - Lectura - Dirección Física: %u - Tamaño: %u",jid,tramo->direccion_fisica,tramo->tamanio);
-            offset += tramo->tamanio;
+            log_info(logger, "## (%d) - Escritura - Dirección Física: %u - Tamaño: %u",
+                     jid, tramo->direccion_fisica, a_escribir);
+            offset += a_escribir;
+            restante -= a_escribir;
         }
+    }
 
-        if (!lectura_ok) {
-            log_error(logger,"## (%d) Falló una lectura de memoria del Checkpoint",jid);
-            free(contenido);
-            destruir_solicitud_checkpoint(solicitud);
-            continue;
-        }
+    free(contenido);
+    finalizar_pedido_bloqueante(jid, "LOAD_CHECKPOINT", error == NULL, error, true);
+}
 
-        bool guardado_ok = storage_guardar_checkpoint(
-            jid,
-            solicitud->nombre_checkpoint,
-            solicitud->tam_total,
-            contenido
-        );
+static void eliminar(t_solicitud_checkpoint* solicitud) {
+    int32_t jid = solicitud->jid;
+    t_resultado_storage resultado = storage_eliminar_checkpoint(solicitud->nombre_checkpoint);
 
-        free(contenido);
+    // Que el Checkpoint no exista se informa, pero no finaliza el Job
+    if (resultado == STORAGE_NO_EXISTE)
+        log_warning(logger, "## (%d) El Checkpoint %s no existe", jid, solicitud->nombre_checkpoint);
 
-        if (!guardado_ok) {
+    bool exito = resultado == STORAGE_OK || resultado == STORAGE_NO_EXISTE;
 
-            log_error(logger,"## (%d) No se pudo guardar el checkpoint '%s'",jid, solicitud->nombre_checkpoint);
-            destruir_solicitud_checkpoint(solicitud);
-            continue;
-        }
+    // DELETE no usa memoria del Job: no hay páginas que deslockear
+    finalizar_pedido_bloqueante(jid, "DELETE_CHECKPOINT", exito,
+                                resultado_storage_to_string(resultado), false);
+}
 
-        if (!placa_deslockear_paginas(jid)) {
-            log_error(logger,"## (%d) Falló el deslockeo de páginas",jid);
-            destruir_solicitud_checkpoint(solicitud);
-            continue;
-        }
+static void* checkpoint_procesar_pedidos(void* arg) {
+    (void)arg;
+    while (1) {
+        sem_wait(&semaforo_checkpoints);
+        sem_wait(&mutex_cola_checkpoints);
+        t_solicitud_checkpoint* solicitud = list_remove(cola_checkpoints, 0);
+        sem_post(&mutex_cola_checkpoints);
 
-        log_info(logger,"## (%d) - Deslockeo de páginas",jid);
+        const char* operacion =
+            solicitud->operacion == SC_SAVE_CHECKPOINT ? "SAVE_CHECKPOINT" :
+            solicitud->operacion == SC_LOAD_CHECKPOINT ? "LOAD_CHECKPOINT" : "DELETE_CHECKPOINT";
+        log_info(logger, "## (%d) inicia %s", solicitud->jid, operacion);
 
-        t_pcb* job = buscar_job_en_blocked(jid);
-
-        if (job != NULL) {
-            log_info(logger,"## (%d) finalizó SAVE_CHECKPOINT y pasa a READY",jid);
-            pasar_a_ready(job);
-        } else {
-            log_error(logger,"## (%d) terminó SAVE_CHECKPOINT pero no está en BLOCKED",jid);
-        }
+        if (solicitud->operacion == SC_SAVE_CHECKPOINT) guardar(solicitud);
+        else if (solicitud->operacion == SC_LOAD_CHECKPOINT) cargar(solicitud);
+        else eliminar(solicitud);
 
         destruir_solicitud_checkpoint(solicitud);
     }
+    return NULL;
 }
 
 void checkpoint_iniciar(void) {
@@ -214,6 +162,6 @@ void checkpoint_iniciar(void) {
     sem_init(&semaforo_checkpoints, 0, 0);
     sem_init(&mutex_cola_checkpoints, 0, 1);
     pthread_t hilo;
-    pthread_create(&hilo,NULL,checkpoint_procesar_pedidos,NULL);
+    pthread_create(&hilo, NULL, checkpoint_procesar_pedidos, NULL);
     pthread_detach(hilo);
 }

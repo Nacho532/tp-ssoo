@@ -1,5 +1,6 @@
 #include "placa_global.h"
 #include "placa_paginacion.h"
+#include "administrador_archivos.h"
 #include <commons/string.h>
 #include <limits.h>
 #include <string.h>

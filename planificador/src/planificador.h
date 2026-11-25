@@ -28,7 +28,14 @@ typedef struct {
     bool fue_desalojado_por_quantum; // para el round robin
     char* cpu_id;
     uint32_t nro_rafaga; // se incrementa en cada DISPATCH; viaja en DISPATCH e INTERRUPT
+    struct timespec ts_creacion; // para tiempo total y tiempo en NEW
+    t_list* reservas; // t_reserva_job: ALLOC vigentes, para la estadística de memoria
 } t_pcb;
+
+typedef struct {
+    uint32_t direccion_logica;
+    uint32_t tamanio;
+} t_reserva_job;
 
 typedef struct {
     char* identificador;
@@ -59,7 +66,15 @@ void pasar_a_new(t_pcb* job);
 void pasar_a_ready(t_pcb* job);
 void pasar_a_exec(t_pcb* job);
 void pasar_a_blocked(t_pcb* job);
-void pasar_a_exit(t_pcb* job);
+void pasar_a_exit(t_pcb* job, const char* motivo);
+void destruir_job(t_pcb* job);
+
+// Cierra un servicio o checkpoint de un Job en BLOCKED: deslockea (si usó memoria) y lo pasa a READY o EXIT
+void finalizar_pedido_bloqueante(int32_t jid, const char* operacion, bool exito,
+                                 const char* motivo_error, bool deslockear);
+
+void registrar_alloc(t_pcb* job, uint32_t direccion_logica, uint32_t tamanio);
+void registrar_free(t_pcb* job, uint32_t direccion_logica);
 
 t_cpu* buscar_cpu_libre(void);
 t_cpu* buscar_cpu_por_id(char* id);

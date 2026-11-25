@@ -11,7 +11,6 @@ static sem_t mutex_cola_load_batch;
 static sem_t sem_pedidos_load_batch;
 static void* atender_cola_load_batch(void* arg);
 static bool ejecutar_load_batch(t_pedido_load_batch* pedido);
-static t_pcb* buscar_job_bloqueado(int32_t jid);
 static void destruir_pedido_load_batch(t_pedido_load_batch* pedido);
 
 void loader_iniciar(void) {
@@ -43,42 +42,16 @@ void loader_encolar(int32_t jid, t_buffer* buffer) {
     sem_post(&sem_pedidos_load_batch);
 }
 
-static t_pcb* buscar_job_bloqueado(int32_t jid) {
-    t_pcb* encontrado = NULL;
-    sem_wait(&mutex_blocked);
-    for (int i = 0; i < list_size(cola_blocked); i++) {
-        t_pcb* job = list_get(cola_blocked, i);
-        if (job->JID == jid) {
-            encontrado = job;
-            break;
-        }
-    }
-    sem_post(&mutex_blocked);
-    return encontrado;
-}
-
 static void* atender_cola_load_batch(void* arg) {
     while (inicio_modulo) {
         sem_wait(&sem_pedidos_load_batch);
         sem_wait(&mutex_cola_load_batch);
         t_pedido_load_batch* pedido = list_remove(cola_load_batch, 0);
         sem_post(&mutex_cola_load_batch);
+
+        log_info(logger, "## (%d) inicia Loader", pedido->jid);
         bool carga_ok = ejecutar_load_batch(pedido);
-
-        // Las páginas quedan lockeadas hasta que termina el servicio.
-        bool deslockeo_ok = placa_deslockear_paginas(pedido->jid);
-        t_pcb* job = buscar_job_bloqueado(pedido->jid);
-
-        if (job != NULL) {
-            if (carga_ok && deslockeo_ok) {
-                pasar_a_ready(job);
-            } else {
-                log_error(logger,"Falló LOAD_BATCH para el JID %d",pedido->jid);
-                pasar_a_exit(job);
-            }
-        } else {
-            log_error(logger,"No se encontró en BLOCKED el JID %d al terminar LOAD_BATCH",pedido->jid);
-        }
+        finalizar_pedido_bloqueante(pedido->jid, "Loader", carga_ok, "ERROR_LOADER", true);
 
         destruir_pedido_load_batch(pedido);
     }
@@ -160,6 +133,10 @@ static bool ejecutar_load_batch(t_pedido_load_batch* pedido) {
             tramo->tamanio,
             (char*) datos + offset_archivo
         );
+
+        if (ok)
+            log_info(logger, "## (%d) - Escritura - Dirección Física: %u - Tamaño: %u",
+                     pedido->jid, tramo->direccion_fisica, tramo->tamanio);
 
         offset_archivo += tramo->tamanio;
     }

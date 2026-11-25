@@ -52,40 +52,46 @@ void despachar_job(t_cpu* cpu) {
 
 void planificar_fifo_corto_plazo(void) {
     while (1) {
+        // mutex_cpu_list se mantiene hasta terminar el despacho: así un Core no puede
+        // desconectarse entre que se lo elige y se le asigna el Job
         sem_wait(&mutex_cpu_list);
         t_cpu* cpu = buscar_cpu_libre();
-        sem_post(&mutex_cpu_list);
 
         sem_wait(&mutex_ready);
         bool hay_job = !list_is_empty(cola_ready);
         sem_post(&mutex_ready);
 
         if (cpu == NULL || !hay_job) {
+            sem_post(&mutex_cpu_list);
             sem_wait(&sem_corto_plazo);
             continue;
         }
 
         despachar_job(cpu);
+        sem_post(&mutex_cpu_list);
     }
 }
 
 
 void planificar_rr_corto_plazo(void) {
     while (1) {
+        // mutex_cpu_list se mantiene hasta terminar el despacho: así un Core no puede
+        // desconectarse entre que se lo elige y se le asigna el Job
         sem_wait(&mutex_cpu_list);
         t_cpu* cpu = buscar_cpu_libre();
-        sem_post(&mutex_cpu_list);
 
         sem_wait(&mutex_ready);
         bool hay_job = !list_is_empty(cola_ready);
         sem_post(&mutex_ready);
 
         if (cpu == NULL || !hay_job) {
+            sem_post(&mutex_cpu_list);
             sem_wait(&sem_corto_plazo);
             continue;
         }
 
         despachar_job(cpu);
+        sem_post(&mutex_cpu_list);
     }
 }
 
@@ -115,15 +121,17 @@ void* controlar_quantum(void* arg) {
 
 void planificar_hrrn_corto_plazo(void) {
     while (1) {
+        // mutex_cpu_list se mantiene hasta terminar el despacho: así un Core no puede
+        // desconectarse entre que se lo elige y se le asigna el Job
         sem_wait(&mutex_cpu_list);
         t_cpu* cpu = buscar_cpu_libre();
-        sem_post(&mutex_cpu_list);
 
         sem_wait(&mutex_ready);
         bool hay_job = !list_is_empty(cola_ready);
         sem_post(&mutex_ready);
 
         if (cpu == NULL || !hay_job) {
+            sem_post(&mutex_cpu_list);
             sem_wait(&sem_corto_plazo);
             continue;
         }
@@ -137,11 +145,13 @@ void planificar_hrrn_corto_plazo(void) {
         double prioridad = calcular_hrrn(elegido);
         log_info(logger,  "## (%d) - Prioridad HRRN calculada: %.2f - Estimación próxima ráfaga: %.2f", elegido->JID, prioridad, elegido->rafaga_estimada);
         despachar_job(cpu);
+        sem_post(&mutex_cpu_list);
     }
 }
 
 double calcular_hrrn(t_pcb* job) {
-    if (job->rafaga_estimada <= 0) return 0.0;
+    // Con estimación 0 se usa un valor mínimo: queda con prioridad muy alta sin dividir por cero
+    double estimacion = job->rafaga_estimada > 0.001 ? job->rafaga_estimada : 0.001;
 
     struct timespec ahora;
     clock_gettime(CLOCK_MONOTONIC, &ahora);
@@ -149,7 +159,7 @@ double calcular_hrrn(t_pcb* job) {
     uint64_t espera = (ahora.tv_sec  - job->ts_entrada_ready.tv_sec)  * 1000 +
         (ahora.tv_nsec - job->ts_entrada_ready.tv_nsec) / 1000000;
 
-    return ((double)espera + job->rafaga_estimada) / job->rafaga_estimada;
+    return ((double)espera + estimacion) / estimacion;
 }
 
 bool hrrn_mayor_prioridad(void* a, void* b) {

@@ -46,20 +46,6 @@ static bool leer_caracteres(uint32_t cantidad, char* destino) {
     return true;
 }
 
-static t_pcb* buscar_job_en_blocked(int32_t jid) {
-    t_pcb* encontrado = NULL;
-    sem_wait(&mutex_blocked);
-    for (int i = 0; i < list_size(cola_blocked); i++) {
-        t_pcb* job = list_get(cola_blocked, i);
-        if (job->JID == jid) {
-            encontrado = job;
-            break;
-        }
-    }
-    sem_post(&mutex_blocked);
-    return encontrado;
-}
-
 void* labeler_procesar_pedidos(void* arg) {
     (void)arg;
     while (1) {
@@ -73,47 +59,25 @@ void* labeler_procesar_pedidos(void* arg) {
         char* contenido = malloc(solicitud->tamanio_total);
         log_info(logger, "## (%d) inicia Labeler", jid);
         log_info(logger, "## (%d) - Ingrese %u caracteres:",jid, solicitud->tamanio_total);
-        if (!leer_caracteres(solicitud->tamanio_total, contenido)) {
+        bool ok = leer_caracteres(solicitud->tamanio_total, contenido);
+        if (!ok)
             log_error(logger,"## (%d) No se recibieron los caracteres del Labeler",jid);
-            free(contenido);
-            destruir_solicitud_labeler(solicitud);
-            continue;
-        }
 
         uint32_t offset = 0;
-        bool escritura_ok = true;
 
-        for (int32_t i = 0; i < solicitud->cantidad_tramos; i++) {
+        for (int32_t i = 0; ok && i < solicitud->cantidad_tramos; i++) {
             t_tramo_labeler* tramo = &solicitud->tramos[i];
             if (!placa_escribir_memoria(jid,tramo->direccion_fisica,tramo->tamanio,contenido + offset)) {
-                escritura_ok = false;
+                log_error(logger, "## (%d) Falló una escritura del Labeler",jid);
+                ok = false;
                 break;
             }
             log_info(logger,"## (%d) - Escritura - Dirección Física: %u - Tamaño: %u",jid,tramo->direccion_fisica,tramo->tamanio);
             offset += tramo->tamanio;
         }
         free(contenido);
-        if (!escritura_ok) {
-            log_error(logger, "## (%d) Falló una escritura del Labeler",jid);
-            destruir_solicitud_labeler(solicitud);
-            continue;
-        }
 
-        if (!placa_deslockear_paginas(jid)) {
-            log_error(logger,"## (%d) Falló el deslockeo de páginas",jid);
-            destruir_solicitud_labeler(solicitud);
-            continue;
-        }
-
-        log_info(logger, "## (%d) - Deslockeo de páginas", jid);
-
-        t_pcb* job = buscar_job_en_blocked(jid);
-        if (job != NULL) {
-            log_info(logger,"## (%d) finalizó Labeler y pasa a READY",jid);
-            pasar_a_ready(job);
-        } else {
-            log_error(logger,"## (%d) terminó Labeler pero no está en BLOCKED",jid);
-        }
+        finalizar_pedido_bloqueante(jid, "Labeler", ok, "ERROR_LABELER", true);
         destruir_solicitud_labeler(solicitud);
     }
     return NULL;

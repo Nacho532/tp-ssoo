@@ -27,8 +27,8 @@ extern int socket_storage;
 extern int fd_escucha_dispatch;
 extern int fd_escucha_interrupt;
 
-//contador de JIDs
-extern int32_t contador_JID;
+//Jobs admitidos y no finalizados (grado de multiprogramación). Se accede con __atomic_*
+extern int32_t jobs_en_memoria;
 
 //colas de estados
 extern t_list* cola_new;
