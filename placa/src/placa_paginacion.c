@@ -150,8 +150,3 @@ t_pagina_placa* elegir_victima_reemplazo(void) {
         }
     }
 }
-
-void avanzar_reloj_reemplazo(void) {
-    if (cantidad_marcos_placa > 0)
-        indice_clock = (indice_clock + 1) % cantidad_marcos_placa;
-}

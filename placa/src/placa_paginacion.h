@@ -13,6 +13,5 @@ t_pagina_placa* buscar_pagina_tabla_paginas(t_job_placa* job, uint32_t pagina);
 uint32_t paginas_necesarias(uint32_t tamanio, uint32_t tamanio_pagina);
 
 t_pagina_placa* elegir_victima_reemplazo(void);
-void avanzar_reloj_reemplazo(void);
 
 #endif

@@ -1,4 +1,5 @@
 #include "administrador_archivos.h"
+#include <string.h>
 
 
 static void destruir_instrucciones(void* elemento) {
@@ -7,7 +8,22 @@ static void destruir_instrucciones(void* elemento) {
 
 bool crear_memoria_instrucciones_job(int jid, char* nombre_archivo) {
     char* path_base = config_get_string_value(config, "PATH_INSTRUCCIONES");
-    char* path_completo = string_from_format("%s%s", path_base, nombre_archivo);
+    if (path_base == NULL || path_base[0] == '\0' ||
+        nombre_archivo == NULL || nombre_archivo[0] == '\0') {
+        log_error(logger, "Ruta de instrucciones inválida para el JID %d", jid);
+        return false;
+    }
+
+    size_t largo_base = strlen(path_base);
+    bool tiene_separador = largo_base > 0 &&
+        (path_base[largo_base - 1] == '/' || path_base[largo_base - 1] == '\\');
+    char* path_completo = string_from_format("%s%s%s", path_base,
+                                             tiene_separador ? "" : "/",
+                                             nombre_archivo);
+    if (path_completo == NULL) {
+        log_error(logger, "No se pudo construir la ruta de instrucciones para el JID %d", jid);
+        return false;
+    }
     
     FILE* archivo = fopen(path_completo, "r");
     if (archivo == NULL) {

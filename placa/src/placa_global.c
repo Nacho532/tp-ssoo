@@ -8,6 +8,10 @@ t_marco_placa* marcos_placa = NULL;
 uint32_t cantidad_marcos_placa = 0;
 pthread_mutex_t mutex_memoria_placa = PTHREAD_MUTEX_INITIALIZER;
 
+static void destruir_lista_instrucciones(void* elemento) {
+    list_destroy_and_destroy_elements(elemento, free);
+}
+
 void iniciar_logger_config(char* path_config) {
     config = config_create(path_config);
     if (config == NULL) {
@@ -34,5 +38,6 @@ void finalizar_placa(void) {
     finalizar_memoria_placa();
     if (logger != NULL) log_destroy(logger);
     if (config != NULL) config_destroy(config);
-    if (memoria_instrucciones != NULL) dictionary_destroy(memoria_instrucciones);
+    if (memoria_instrucciones != NULL)
+        dictionary_destroy_and_destroy_elements(memoria_instrucciones, destruir_lista_instrucciones);
 }

@@ -558,22 +558,23 @@ void imprimir_info_memoria(void) {
     pthread_mutex_unlock(&mutex_memoria_placa);
 }
 
+static void imprimir_job_tls(char* clave, void* valor) {
+    t_job_placa* job = valor;
+    uint32_t residentes = 0;
+    uint32_t asignadas = 0;
+    for (int i = 0; i < list_size(job->paginas); i++) {
+        t_pagina_placa* pagina = list_get(job->paginas, i);
+        if (!pagina->asignada) continue;
+        asignadas++;
+        residentes += pagina->presente;
+    }
+    log_info(logger, "TLS: JID: %s - Páginas residentes: %u - Páginas totales: %u",
+             clave, residentes, asignadas);
+}
+
 void imprimir_tls_memoria(void) {
     pthread_mutex_lock(&mutex_memoria_placa);
-    void imprimir_job(char* clave, void* valor) {
-        t_job_placa* job = valor;
-        uint32_t residentes = 0;
-        uint32_t asignadas = 0;
-        for (int i = 0; i < list_size(job->paginas); i++) {
-            t_pagina_placa* pagina = list_get(job->paginas, i);
-            if (!pagina->asignada) continue;
-            asignadas++;
-            residentes += pagina->presente;
-        }
-        log_info(logger, "TLS: JID: %s - Páginas residentes: %u - Páginas totales: %u",
-                 clave, residentes, asignadas);
-    }
-    dictionary_iterator(jobs_placa, imprimir_job);
+    dictionary_iterator(jobs_placa, imprimir_job_tls);
     pthread_mutex_unlock(&mutex_memoria_placa);
 }
 
