@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <poll.h>
 #include <utils/conexion.h>
+#include <termios.h>
 
 t_list* cola_labeler = NULL;
 sem_t semaforo_labeler;
@@ -38,9 +39,9 @@ void labeler_encolar(int32_t jid, t_buffer* buffer) {
     sem_post(&mutex_cola_labeler);
     sem_post(&semaforo_labeler);
 }
-
 static bool leer_caracteres(uint32_t cantidad, char* destino) {
     uint32_t leidos = 0;
+    bool fin_de_linea = false;
     while (leidos < cantidad) {
         if (!inicio_modulo || cierre_solicitado()) return false;
         struct pollfd entrada = { .fd = STDIN_FILENO, .events = POLLIN };
@@ -55,6 +56,15 @@ static bool leer_caracteres(uint32_t cantidad, char* destino) {
         if (c == '\n' || c == '\r') //enter separa lineas no cuenta como dato del pedido.
             continue;
         destino[leidos++] = (char)c;
+    }
+
+    // Lo que sobre de esta línea no es para el próximo pedido: se descarta
+    while (!fin_de_linea) {
+        struct pollfd entrada = { .fd = STDIN_FILENO, .events = POLLIN };
+        if (poll(&entrada, 1, 0) <= 0) break;   // no queda nada pendiente
+        unsigned char c;
+        if (read(STDIN_FILENO, &c, 1) != 1) break;
+        fin_de_linea = (c == '\n');
     }
     return true;
 }
@@ -72,6 +82,7 @@ void* labeler_procesar_pedidos(void* arg) {
         int32_t jid = solicitud->jid;
         char* contenido = malloc(solicitud->tamanio_total);
         log_info(logger, "## (%d) inicia Labeler", jid);
+        tcflush(STDIN_FILENO, TCIFLUSH);
         log_info(logger, "## (%d) - Ingrese %u caracteres:",jid, solicitud->tamanio_total);
         bool ok = leer_caracteres(solicitud->tamanio_total, contenido);
         if (!ok)
