@@ -29,7 +29,7 @@ void atender_planificador(int socket_cliente) {
             break;
         }
 
-        log_info(logger, "Operación recibida del Planificador con OP_CODE: %s", op_code_to_string(paquete->codigo_operacion));
+        log_debug(logger, "Operación recibida del Planificador con OP_CODE: %s", op_code_to_string(paquete->codigo_operacion));
 
         switch ((int)paquete->codigo_operacion) {
             case CREAR_JOB: {
@@ -41,7 +41,7 @@ void atender_planificador(int socket_cliente) {
                     responder_error(socket_cliente);
                     break;
                 }
-                log_info(logger, "ESTA POR CREAR");
+                log_debug(logger, "ESTA POR CREAR");
                 int32_t jid = buffer_read_int32(paquete->buffer);
                 int32_t length = buffer_read_int32(paquete->buffer);
                 int32_t bytes_restantes = paquete->buffer->size - paquete->buffer->offset;

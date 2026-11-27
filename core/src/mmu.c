@@ -1,6 +1,7 @@
 #include "mmu.h"
 #include "core_global.h"
 #include "core_to_placa.h"
+#include <utils/conexion.h>
 #include <stdlib.h>
 
 uint32_t tam_pagina = 0;
@@ -67,7 +68,7 @@ bool mmu_escribir(int jid, t_list* segmentos, void* origen) {
 
 void mmu_liberar_paginas(int jid) {
     if (!hay_paginas_lockeadas) return;
-    if (!placa_deslockear(socket_placa, jid))
+    if (!placa_deslockear(socket_placa, jid) && !cierre_solicitado())
         log_error(logger, "## JID: %d - No se pudieron deslockear las páginas", jid);
     hay_paginas_lockeadas = false;
 }

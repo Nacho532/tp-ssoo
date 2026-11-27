@@ -97,7 +97,8 @@ static bool enviar_syscall_y_esperar(int socket, t_buffer* buffer, t_paquete** r
  
     t_paquete* recibido = recibir_paquete(socket);
     if (recibido == NULL || recibido->codigo_operacion != OK) {
-        log_error(logger, "El Planificador rechazó la syscall");
+        if (!cierre_solicitado())
+            log_error(logger, "El Planificador rechazó la syscall");
         if (recibido != NULL) destruir_paquete(recibido);
         return false;
     }

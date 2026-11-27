@@ -36,7 +36,7 @@ int conectar_con_placa(void) {
 }
 
 bool probar_comunicacion_placa(int socket_fd) {
-    log_info(logger, "Enviando paquete de prueba a Placa...");
+    log_debug(logger, "Enviando paquete de prueba a Placa...");
 
     t_buffer* buffer = buffer_create(sizeof(int32_t));
     buffer_add_int32(buffer, atoi(id_core));
@@ -51,7 +51,7 @@ bool probar_comunicacion_placa(int socket_fd) {
         return false;
     }
 
-    log_info(logger, "Respuesta de prueba recibida de la Placa con OP_CODE: %s", op_code_to_string(respuesta->codigo_operacion));
+    log_debug(logger, "Respuesta de prueba recibida de la Placa con OP_CODE: %s", op_code_to_string(respuesta->codigo_operacion));
     destruir_paquete(respuesta);
     return true;
 }
@@ -69,16 +69,19 @@ char* fetch(int socket, int jid, uint32_t pc) {
 
     t_paquete* respuesta = recibir_paquete(socket);
 
-    if ( respuesta == NULL || respuesta->codigo_operacion == (uint8_t)-1) {
-        log_error( logger, "Error al recibir instruccion desde Placa");
+   if ( respuesta == NULL || respuesta->codigo_operacion == (uint8_t)-1) {
+        if (!cierre_solicitado())
+            log_error( logger, "Error al recibir instruccion desde Placa");
         if (respuesta != NULL) {
             destruir_paquete(respuesta);
         }
         return NULL;
     }
 
+
     if (respuesta->codigo_operacion != FETCH) {
-        log_error( logger, "Se esperaba FETCH pero se recibio OP_CODE: %d", respuesta->codigo_operacion);
+        if (!cierre_solicitado())
+            log_error( logger, "Se esperaba FETCH pero se recibio OP_CODE: %d", respuesta->codigo_operacion);
         destruir_paquete(respuesta);
         return NULL;
     }
@@ -95,12 +98,14 @@ char* fetch(int socket, int jid, uint32_t pc) {
 static t_paquete* recibir_respuesta_placa(int socket, t_operacion esperada) {
     t_paquete* respuesta = recibir_paquete(socket);
     if (respuesta == NULL) {
-        log_error(logger, "Se perdió la conexión con la Placa (esperaba %s)", op_code_to_string(esperada));
+        if (!cierre_solicitado())
+            log_error(logger, "Se perdió la conexión con la Placa (esperaba %s)", op_code_to_string(esperada));
         return NULL;
     }
     if (respuesta->codigo_operacion != esperada) {
-        log_error(logger, "La Placa respondió %s (esperaba %s)",
-                  op_code_to_string(respuesta->codigo_operacion), op_code_to_string(esperada));
+        if (!cierre_solicitado())
+            log_error(logger, "La Placa respondió %s (esperaba %s)",
+                      op_code_to_string(respuesta->codigo_operacion), op_code_to_string(esperada));
         destruir_paquete(respuesta);
         return NULL;
     }

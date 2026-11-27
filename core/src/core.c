@@ -167,7 +167,8 @@ int main(int argc, char* argv[]) {
         }
         
         if (placa_caida) {
-            log_error(logger, "Se perdió la conexión con la Placa. Finalizando Core");
+            if (!cierre_solicitado())
+                log_error(logger, "Se perdió la conexión con la Placa. Finalizando Core");
             free(registros);
             break;
         }
