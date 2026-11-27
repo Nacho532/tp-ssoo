@@ -8,7 +8,7 @@ IP_PLACA=${2:-"127.0.0.1"}
 IP_STORAGE=${3:-"127.0.0.1"}
 LIMPIAR=$4
 
-DIR_PRUEBAS=/home/utnso/so-commons-library/entrenados-pruebas/entregas_finales
+DIR_PRUEBAS="$HOME/entrenados-pruebas/entregas_finales"
 ESCENARIOS_DIR="$DIR_PRUEBAS/escenarios"
 RUNTIME_DIR="$DIR_PRUEBAS/runtime"
 
