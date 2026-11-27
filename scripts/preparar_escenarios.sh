@@ -41,11 +41,13 @@ find "$ESCENARIOS_DIR" -type f -name "*.config" | while read -r cfg; do
     grep -q "^IP_PLACA=" "$cfg"        && set_config "$cfg" "IP_PLACA" "$IP_PLACA"
     grep -q "^IP_STORAGE=" "$cfg"      && set_config "$cfg" "IP_STORAGE" "$IP_STORAGE"
     
-    if [ "$nombre_archivo" == "planificador.config" ]; then
-        set_config "$cfg" "PUERTO_ESCUCHA_INTERRUPT" "8083"
-    elif [[ "$nombre_archivo" == core*.config ]]; then
-        set_config "$cfg" "PUERTO_INTERRUPCIONES" "8083"
-    fi
+for f in $(find escenarios -name 'planificador.config'); do
+    grep -q '^PUERTO_ESCUCHA_INTERRUPT=' "$f" \vert{}\vert{} printf '\nPUERTO_ESCUCHA_INTERRUPT=8083\n' >> "$f"
+done
+
+for f in $(find escenarios -name 'core*.config'); do
+    grep -q '^PUERTO_INTERRUPCIONES=' "$f" \vert{}\vert{} printf '\nPUERTO_INTERRUPCIONES=8083\n' >> "$f"
+done
 
 done
 
