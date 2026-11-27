@@ -35,20 +35,18 @@ echo " -> IP Placa:        $IP_PLACA"
 echo " -> IP Storage:      $IP_STORAGE"
 
 find "$ESCENARIOS_DIR" -type f -name "*.config" | while read -r cfg; do
+    nombre_archivo=$(basename "$cfg")
     set_config "$cfg" "LOG_LEVEL" "INFO"
 
     grep -q "^IP_PLANIFICADOR=" "$cfg" && set_config "$cfg" "IP_PLANIFICADOR" "$IP_PLANIF"
     grep -q "^IP_PLACA=" "$cfg"        && set_config "$cfg" "IP_PLACA" "$IP_PLACA"
     grep -q "^IP_STORAGE=" "$cfg"      && set_config "$cfg" "IP_STORAGE" "$IP_STORAGE"
     
-for f in $(find escenarios -name 'planificador.config'); do
-    grep -q '^PUERTO_ESCUCHA_INTERRUPT=' "$f" \vert{}\vert{} printf '\nPUERTO_ESCUCHA_INTERRUPT=8083\n' >> "$f"
-done
-
-for f in $(find escenarios -name 'core*.config'); do
-    grep -q '^PUERTO_INTERRUPCIONES=' "$f" \vert{}\vert{} printf '\nPUERTO_INTERRUPCIONES=8083\n' >> "$f"
-done
-
+if [ "$nombre_archivo" == "planificador.config" ]; then
+        set_config "$cfg" "PUERTO_ESCUCHA_INTERRUPT" "8083"
+    elif [[ "$nombre_archivo" == core*.config ]]; then
+        set_config "$cfg" "PUERTO_INTERRUPCIONES" "8083"
+    fi
 done
 
 if [ "$LIMPIAR" == "--limpiar" ]; then
