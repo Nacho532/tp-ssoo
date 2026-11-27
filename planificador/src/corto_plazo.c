@@ -1,4 +1,5 @@
 #include "planificador.h"
+#include <time.h>
 
 void* corto_plazo(void* arg) {
     char* algoritmo = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
@@ -107,14 +108,27 @@ void* controlar_quantum(void* arg) {
     int32_t jid = args->jid;
     uint32_t nro_rafaga = args->nro_rafaga;
     t_cpu* cpu = args->cpu;
-    int32_t quantum_ms = args->quantum_ms;
+    int32_t quantum_ms = args->quantum_ms > 0 ? args->quantum_ms : 0;
     free(args);
 
-    int32_t restante_us = quantum_ms > 0 ? quantum_ms * 1000 : 0;
-    while (inicio_modulo && restante_us > 0) {
-        int32_t espera_us = restante_us > 10000 ? 10000 : restante_us;
-        usleep((useconds_t)espera_us);
-        restante_us -= espera_us;
+
+    // Momento exacto en que vence el quantum, con reloj monotónico
+    struct timespec ahora, deadline;
+    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec  += quantum_ms / 1000;
+    deadline.tv_nsec += (long)(quantum_ms % 1000) * 1000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+        deadline.tv_sec++;
+        deadline.tv_nsec -= 1000000000L;
+    }
+
+    // Duerme de a 10 ms como máximo, pero mide el tiempo real en cada vuelta
+    while (inicio_modulo) {
+        clock_gettime(CLOCK_MONOTONIC, &ahora);
+        long restante_ms = (deadline.tv_sec - ahora.tv_sec) * 1000L
+                         + (deadline.tv_nsec - ahora.tv_nsec) / 1000000L;
+        if (restante_ms <= 0) break;
+        usleep((useconds_t)((restante_ms > 10 ? 10 : restante_ms) * 1000));
     }
     if (!inicio_modulo) return NULL;
 
